@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Velo.StumbleHome.Core;
 
@@ -83,6 +84,14 @@ namespace Velo.StumbleHome.Player
         private Vector3 _pivotHome;
         private Vector3 _headHome;
 
+        private bool _ragdollActive;
+        private readonly List<Rigidbody> _ragdollBodies = new List<Rigidbody>();
+        private readonly List<Collider> _ragdollColliders = new List<Collider>();
+        private Rigidbody _pelvisBody;
+
+        public bool IsRagdollActive => _ragdollActive;
+        public Transform RagdollPivot => _pivot;
+        public Vector3 RagdollWorldPosition => _pivot != null ? _pivot.position : transform.position;
         private float _time;
         private float _wobbleSeed;
         private float _smoothedBalance;
@@ -185,6 +194,143 @@ namespace Velo.StumbleHome.Player
             tie.transform.localRotation = Quaternion.Euler(0f, 0f, 16f);
             _tie = tie.transform;
             Part("TieKnot", PrimitiveType.Cube, _pivot, new Vector3(0.01f, 0.34f, 0.25f), new Vector3(0.10f, 0.07f, 0.06f), palette.Tie);
+
+            BuildRagdoll();
+        }
+
+        private void BuildRagdoll()
+        {
+            _pelvisBody = AddRagdollCapsule(_pivot.gameObject, new Vector3(0f, 0.14f, 0f), 0.23f, 0.56f, 1, 18f);
+            Rigidbody headRb = AddRagdollSphere(_head.gameObject, Vector3.zero, 0.30f, 6f);
+            AttachJoint(_head.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 30f, 25f);
+
+            Rigidbody armLRb = AddRagdollCapsule(_armLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 3f);
+            AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 75f, 55f);
+            AddRagdollCapsule(_elbowLeft.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 2f);
+            AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f);
+
+            Rigidbody armRRb = AddRagdollCapsule(_armRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 3f);
+            AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 75f, 55f);
+            AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 2f);
+            AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f);
+
+            Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 5f);
+            AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 65f, 40f);
+            AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.5f);
+            AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f);
+
+            Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 5f);
+            AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 65f, 40f);
+            AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.5f);
+            AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f);
+
+            // 자기 신체 부위끼리 겹쳐서 튀지 않도록 내부 충돌 전부 무시
+            for (int i = 0; i < _ragdollColliders.Count; i++)
+            {
+                for (int j = i + 1; j < _ragdollColliders.Count; j++)
+                {
+                    Physics.IgnoreCollision(_ragdollColliders[i], _ragdollColliders[j], true);
+                }
+            }
+
+            SetRagdollState(false);
+        }
+
+        private Rigidbody AddRagdollCapsule(GameObject host, Vector3 center, float radius, float height, int direction, float mass)
+        {
+            CapsuleCollider col = host.AddComponent<CapsuleCollider>();
+            col.center = center;
+            col.radius = radius;
+            col.height = height;
+            col.direction = direction;
+            _ragdollColliders.Add(col);
+            return AddRagdollBody(host, mass);
+        }
+
+        private Rigidbody AddRagdollSphere(GameObject host, Vector3 center, float radius, float mass)
+        {
+            SphereCollider col = host.AddComponent<SphereCollider>();
+            col.center = center;
+            col.radius = radius;
+            _ragdollColliders.Add(col);
+            return AddRagdollBody(host, mass);
+        }
+
+        private Rigidbody AddRagdollBody(GameObject host, float mass)
+        {
+            Rigidbody rb = host.AddComponent<Rigidbody>();
+            rb.mass = mass;
+            rb.linearDamping = 0.55f;
+            rb.angularDamping = 0.75f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.Continuous;
+            _ragdollBodies.Add(rb);
+            return rb;
+        }
+
+        private static void AttachJoint(GameObject host, Rigidbody connectedBody, Vector3 axis, Vector3 swingAxis, float lowTwist, float highTwist, float swing1, float swing2)
+        {
+            CharacterJoint joint = host.AddComponent<CharacterJoint>();
+            joint.connectedBody = connectedBody;
+            joint.axis = axis;
+            joint.swingAxis = swingAxis;
+            joint.lowTwistLimit = new SoftJointLimit { limit = lowTwist };
+            joint.highTwistLimit = new SoftJointLimit { limit = highTwist };
+            joint.swing1Limit = new SoftJointLimit { limit = swing1 };
+            joint.swing2Limit = new SoftJointLimit { limit = swing2 };
+            joint.enableProjection = true;
+            joint.enableCollision = false;
+        }
+
+        private void SetRagdollState(bool active)
+        {
+            _ragdollActive = active;
+            for (int i = 0; i < _ragdollColliders.Count; i++) _ragdollColliders[i].enabled = active;
+            for (int i = 0; i < _ragdollBodies.Count; i++)
+            {
+                Rigidbody rb = _ragdollBodies[i];
+                rb.isKinematic = !active;
+                if (!active)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+            }
+        }
+
+        public void EnableRagdoll(Vector3 inheritVelocity, Vector3 tumbleTorque)
+        {
+            if (_ragdollBodies.Count == 0) return;
+
+            SetRagdollState(true);
+            for (int i = 0; i < _ragdollBodies.Count; i++)
+            {
+                _ragdollBodies[i].linearVelocity = inheritVelocity;
+            }
+
+            if (_pelvisBody != null)
+            {
+                _pelvisBody.AddTorque(tumbleTorque, ForceMode.VelocityChange);
+            }
+        }
+
+        public void DisableRagdoll(out Vector3 landedWorldPos)
+        {
+            landedWorldPos = _pivot != null ? _pivot.position : transform.position;
+            SetRagdollState(false);
+
+            if (_pivot != null)
+            {
+                _pivot.localPosition = _pivotHome;
+                _pivot.localRotation = Quaternion.Euler(70f, 0f, 0f);
+            }
+            _smoothedFall = 0.85f;
+        }
+
+        public void CrawlPush(Vector3 worldForce)
+        {
+            if (!_ragdollActive || _pelvisBody == null) return;
+            _pelvisBody.AddForce(worldForce, ForceMode.Acceleration);
         }
 
         private static GameObject RoundedBoxPart(string name, Transform parent, Vector3 localPosition, Vector3 size, float radius, Color color)
@@ -312,6 +458,8 @@ namespace Velo.StumbleHome.Player
 
         private void Update()
         {
+            if (_ragdollActive) return;
+
             float dt = Time.deltaTime;
             _time += dt;
 

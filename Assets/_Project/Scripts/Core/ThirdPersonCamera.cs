@@ -30,6 +30,7 @@ namespace Velo.StumbleHome.Core
         [SerializeField, Min(0f)] private float rollAmount = 7f;
         [SerializeField, Min(0.1f)] private float rollSharpness = 3.5f;
 
+        private DrunkPlayerController _playerController;
         private float _yaw;
         private float _pitch = 26f;
         private float _smoothedRoll;
@@ -40,6 +41,7 @@ namespace Velo.StumbleHome.Core
         {
             target = followTarget;
             drunkMeter = meter;
+            _playerController = target != null ? target.GetComponent<DrunkPlayerController>() : null;
             if (target != null) _yaw = target.eulerAngles.y;
         }
 
@@ -51,6 +53,7 @@ namespace Velo.StumbleHome.Core
                 if (player != null) target = player.transform;
             }
 
+            if (_playerController == null && target != null) _playerController = target.GetComponent<DrunkPlayerController>();
             if (drunkMeter == null && target != null) drunkMeter = target.GetComponent<DrunkMeter>();
             if (lockCursor) LockCursor(true);
         }
@@ -72,9 +75,10 @@ namespace Velo.StumbleHome.Core
             _yaw += mouseDelta.x * mouseSensitivity;
             _pitch = Mathf.Clamp(_pitch - mouseDelta.y * mouseSensitivity, pitchMin, pitchMax);
 
+            Vector3 followPos = _playerController != null ? _playerController.CameraFocusTarget.position : target.position;
             Quaternion orbit = Quaternion.Euler(_pitch, _yaw, 0f);
-            Vector3 focus = target.position + Vector3.up * lookAtHeight;
-            Vector3 desiredPosition = target.position + Vector3.up * heightOffset + orbit * (Vector3.back * distance);
+            Vector3 focus = followPos + Vector3.up * lookAtHeight;
+            Vector3 desiredPosition = followPos + Vector3.up * heightOffset + orbit * (Vector3.back * distance);
 
             // 벽에 끼지 않도록 대상 → 카메라 사이에 장애물이 있으면 당긴다.
             // 플레이어 자신의 CharacterController는 후보에서 제외한다.

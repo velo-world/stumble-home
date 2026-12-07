@@ -115,6 +115,7 @@ namespace Velo.StumbleHome.Player
         public bool IsRoundOver => _state == MotionState.RoundOver;
         public DrunkMeter Meter => drunkMeter;
         public GameTimer Timer => gameTimer;
+        public Transform CameraFocusTarget => visual != null && visual.IsRagdollActive && visual.RagdollPivot != null ? visual.RagdollPivot : transform;
 
         /// <summary>-1(왼쪽) ~ 1(오른쪽) 중심 쏠림.</summary>
         public float Balance => _balance;
@@ -371,19 +372,46 @@ namespace Velo.StumbleHome.Player
         {
             _stateTimer += dt;
 
-            // 넘어진 채로도 기어가기는 가능하다(GDD 4.4) — 경찰 시야에 덜 띄는 전략.
+            // 넘어진 채로도 기어가기는 가능하다(GDD 4.4) — 래그돌 상태에서도 꿈틀거리며 이동
             Vector2 crawlInput = new Vector2(StumbleInput.CounterAxis, StumbleInput.MoveAxis);
             if (crawlInput.sqrMagnitude > 1f) crawlInput.Normalize();
             GetCameraBasis(out Vector3 forward, out Vector3 right);
-            Vector3 target = (forward * crawlInput.y + right * crawlInput.x) * (walkSpeed * crawlSpeedFactor);
-            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, target, 1f - Mathf.Exp(-4f * dt));
-            ApplyGravityAndMove(dt);
+            Vector3 crawlDir = forward * crawlInput.y + right * crawlInput.x;
+
+            if (visual != null && visual.IsRagdollActive)
+            {
+                visual.CrawlPush(crawlDir * (walkSpeed * crawlSpeedFactor * 12f));
+            }
+            else
+            {
+                Vector3 target = crawlDir * (walkSpeed * crawlSpeedFactor);
+                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, target, 1f - Mathf.Exp(-4f * dt));
+                ApplyGravityAndMove(dt);
+            }
 
             if (_stateTimer >= fallDuration) BeginGetUp();
         }
 
         private void BeginGetUp()
         {
+            if (visual != null && visual.IsRagdollActive)
+            {
+                visual.DisableRagdoll(out Vector3 landedPos);
+                if (Physics.Raycast(landedPos + Vector3.up * 1.2f, Vector3.down, out RaycastHit hit, 4f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    landedPos.y = hit.point.y + 0.05f;
+                }
+                else
+                {
+                    landedPos.y = transform.position.y;
+                }
+
+                transform.position = landedPos;
+                _horizontalVelocity = Vector3.zero;
+                _verticalVelocity = 0f;
+            }
+
+            _controller.enabled = true;
             _state = MotionState.GettingUp;
             _stateTimer = 0f;
         }
@@ -430,9 +458,14 @@ namespace Velo.StumbleHome.Player
         }
 
         /// <summary>넘어진다. 사유는 UI에 표시된다.</summary>
-        public void KnockDown(string reason)
+        public void KnockDown(string reason, Vector3? hitImpulse = null)
         {
             if (_state == MotionState.Falling || _state == MotionState.RoundOver) return;
+
+            Vector3 fallVelocity = _horizontalVelocity + Vector3.up * Mathf.Max(0f, _verticalVelocity);
+            Vector3 tumbleTorque = hitImpulse.HasValue
+                ? Vector3.Cross(Vector3.up, hitImpulse.Value) * 0.45f
+                : transform.forward * (-_balance * 4.5f) + transform.right * 3.2f;
 
             _state = MotionState.Falling;
             _stateTimer = 0f;
@@ -444,6 +477,12 @@ namespace Velo.StumbleHome.Player
 
             _controller.height = _standHeight * 0.45f;
             _controller.center = new Vector3(_standCenter.x, _controller.height * 0.5f, _standCenter.z);
+
+            if (visual != null)
+            {
+                _controller.enabled = false;
+                visual.EnableRagdoll(fallVelocity, tumbleTorque);
+            }
 
             _lastFallReason = reason;
             _lastFallTime = Time.time;
@@ -480,7 +519,7 @@ namespace Velo.StumbleHome.Player
         void IPunchable.ReceivePunch(Vector3 impulse, Vector3 hitPoint, GameObject source, float amount)
         {
             AddShove(impulse);
-            KnockDown("Knocked down by a punch");
+            KnockDown("Knocked down by a punch", impulse);
         }
 
         private void TryPunch()
