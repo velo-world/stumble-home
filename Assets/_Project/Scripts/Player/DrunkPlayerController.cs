@@ -133,6 +133,7 @@ namespace Velo.StumbleHome.Player
         private Transform _grabAnchor;
         private Vector3 _spawnPoint;
         private bool _spawnCaptured;
+        private float _stumbleSeed;
 
         private string _lastFallReason = string.Empty;
         private float _lastFallTime = -99f;
@@ -157,6 +158,7 @@ namespace Velo.StumbleHome.Player
             }
 
             _idleTimer = -startGraceSeconds;
+            _stumbleSeed = UnityEngine.Random.Range(0f, 100f);
         }
 
         private void OnEnable()
@@ -302,6 +304,16 @@ namespace Velo.StumbleHome.Player
             Vector3 moveDir = forward * moveAxis + right * strafeAxis;
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
             Vector3 targetVelocity = moveDir * speed + right * (_balance * lateralDriftSpeed * Mathf.Max(0.15f, stagger));
+
+            // 가만히 서 있을 때도 제자리에만 있지 않고 불규칙하게 조금씩 발이 밀리며 비틀거린다.
+            if (idle && !grabbing && !vulnerable)
+            {
+                float urgency = _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;
+                float nx = Mathf.PerlinNoise(Time.time * 1.6f + _stumbleSeed, 0.17f) * 2f - 1f;
+                float nz = Mathf.PerlinNoise(0.83f, Time.time * 1.45f + _stumbleSeed) * 2f - 1f;
+                float lurch = Mathf.Lerp(0.45f, 1.35f, urgency) * Mathf.Max(0.35f, stagger);
+                targetVelocity += (forward * nz + right * nx) * lurch;
+            }
 
             if (_grabAnchor != null)
             {

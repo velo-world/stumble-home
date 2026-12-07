@@ -74,9 +74,15 @@ namespace Velo.StumbleHome.Player
         private Vector3 _headHome;
 
         private float _time;
+        private float _wobbleSeed;
         private float _smoothedBalance;
         private float _smoothedFall;
         private float _walkCycle;
+
+        private void Awake()
+        {
+            _wobbleSeed = Random.Range(0f, 100f);
+        }
 
         /// <summary>비주얼을 만들고 호스트 오브젝트의 자식으로 붙인다.</summary>
         public static CharacterVisual Build(GameObject host, Palette palette)
@@ -92,49 +98,159 @@ namespace Velo.StumbleHome.Player
         {
             _pivot = new GameObject("Pivot").transform;
             _pivot.SetParent(transform, false);
-            _pivot.localPosition = new Vector3(0f, 0.55f, 0f);
+            _pivot.localPosition = new Vector3(0f, 0.44f, 0f);
 
-            // 몸통(배 포함) — 2.5등신의 큰 몸
-            Part("Torso", PrimitiveType.Capsule, _pivot, new Vector3(0f, 0.22f, 0f), new Vector3(0.52f, 0.34f, 0.46f), palette.Shirt);
-            Part("Belly", PrimitiveType.Sphere, _pivot, new Vector3(0f, 0.04f, 0.02f), new Vector3(0.54f, 0.46f, 0.50f), palette.Shirt);
+            // 2.5등신 통통 몸통 — 짧은 셔츠 위로 뱃살이 삐져나온 직장인 비율
+            Part("ShirtTorso", PrimitiveType.Capsule, _pivot, new Vector3(0f, 0.28f, 0f), new Vector3(0.56f, 0.22f, 0.48f), palette.Shirt);
+            Part("Belly", PrimitiveType.Sphere, _pivot, new Vector3(0f, 0.08f, 0.05f), new Vector3(0.56f, 0.34f, 0.50f), palette.Skin);
+            Part("BellyButton", PrimitiveType.Sphere, _pivot, new Vector3(0f, 0.06f, 0.29f), new Vector3(0.04f, 0.04f, 0.03f), new Color(0.75f, 0.55f, 0.46f));
+            Part("PantsPelvis", PrimitiveType.Cylinder, _pivot, new Vector3(0f, -0.05f, 0f), new Vector3(0.52f, 0.11f, 0.46f), palette.Pants);
+            Part("Belt", PrimitiveType.Cylinder, _pivot, new Vector3(0f, 0.01f, 0f), new Vector3(0.54f, 0.03f, 0.48f), new Color(0.12f, 0.12f, 0.14f));
+            Part("BeltBuckle", PrimitiveType.Cube, _pivot, new Vector3(0f, 0.01f, 0.24f), new Vector3(0.11f, 0.07f, 0.03f), new Color(0.72f, 0.74f, 0.78f));
 
-            // 다리
-            _legLeft = LimbPivot("LegPivotL", new Vector3(-0.15f, -0.03f, 0f));
-            _legRight = LimbPivot("LegPivotR", new Vector3(0.15f, -0.03f, 0f));
-            Part("LegL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.26f, 0f), new Vector3(0.19f, 0.26f, 0.19f), palette.Pants);
-            Part("LegR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.26f, 0f), new Vector3(0.19f, 0.26f, 0.19f), palette.Pants);
-            Part("ShoeL", PrimitiveType.Cube, _legLeft, new Vector3(0f, -0.5f, 0.07f), new Vector3(0.22f, 0.1f, 0.36f), palette.Shoe);
-            Part("ShoeR", PrimitiveType.Cube, _legRight, new Vector3(0f, -0.5f, 0.07f), new Vector3(0.22f, 0.1f, 0.36f), palette.Shoe);
+            // 짧은 다리
+            _legLeft = LimbPivot("LegPivotL", new Vector3(-0.15f, -0.10f, 0f));
+            _legRight = LimbPivot("LegPivotR", new Vector3(0.15f, -0.10f, 0f));
+            Part("LegL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.15f, 0f), new Vector3(0.20f, 0.16f, 0.20f), palette.Pants);
+            Part("LegR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.15f, 0f), new Vector3(0.20f, 0.16f, 0.20f), palette.Pants);
+            Part("ShoeL", PrimitiveType.Sphere, _legLeft, new Vector3(0f, -0.29f, 0.06f), new Vector3(0.22f, 0.12f, 0.32f), palette.Shoe);
+            Part("ShoeR", PrimitiveType.Sphere, _legRight, new Vector3(0f, -0.29f, 0.06f), new Vector3(0.22f, 0.12f, 0.32f), palette.Shoe);
 
-            // 팔
-            _armLeft = LimbPivot("ArmPivotL", new Vector3(-0.31f, 0.3f, 0f));
-            _armRight = LimbPivot("ArmPivotR", new Vector3(0.31f, 0.3f, 0f));
-            Part("ArmL", PrimitiveType.Capsule, _armLeft, new Vector3(0f, -0.24f, 0f), new Vector3(0.15f, 0.28f, 0.15f), palette.Shirt);
-            Part("ArmR", PrimitiveType.Capsule, _armRight, new Vector3(0f, -0.24f, 0f), new Vector3(0.15f, 0.28f, 0.15f), palette.Shirt);
-            Part("HandL", PrimitiveType.Sphere, _armLeft, new Vector3(0f, -0.48f, 0f), new Vector3(0.18f, 0.18f, 0.18f), palette.Skin);
-            Part("HandR", PrimitiveType.Sphere, _armRight, new Vector3(0f, -0.48f, 0f), new Vector3(0.18f, 0.18f, 0.18f), palette.Skin);
+            // 짧은 팔 + 오른손 소주병
+            _armLeft = LimbPivot("ArmPivotL", new Vector3(-0.32f, 0.34f, 0f));
+            _armRight = LimbPivot("ArmPivotR", new Vector3(0.32f, 0.34f, 0f));
+            Part("ArmL", PrimitiveType.Capsule, _armLeft, new Vector3(0f, -0.16f, 0f), new Vector3(0.15f, 0.19f, 0.15f), palette.Shirt);
+            Part("ArmR", PrimitiveType.Capsule, _armRight, new Vector3(0f, -0.16f, 0f), new Vector3(0.15f, 0.19f, 0.15f), palette.Shirt);
+            Part("HandL", PrimitiveType.Sphere, _armLeft, new Vector3(0f, -0.34f, 0f), new Vector3(0.16f, 0.16f, 0.16f), palette.Skin);
+            Part("HandR", PrimitiveType.Sphere, _armRight, new Vector3(0f, -0.34f, 0f), new Vector3(0.16f, 0.16f, 0.16f), palette.Skin);
 
-            // 머리
-            GameObject head = Part("Head", PrimitiveType.Sphere, _pivot, new Vector3(0f, 0.72f, 0f), new Vector3(0.62f, 0.62f, 0.60f), palette.Skin);
+            GameObject bottle = Part("SojuBottle", PrimitiveType.Cylinder, _armRight, new Vector3(0.03f, -0.33f, 0.12f), new Vector3(0.09f, 0.15f, 0.09f), new Color(0.12f, 0.52f, 0.22f));
+            bottle.transform.localRotation = Quaternion.Euler(72f, 0f, -12f);
+            Part("SojuNeck", PrimitiveType.Cylinder, bottle.transform, new Vector3(0f, 1.15f, 0f), new Vector3(0.45f, 0.45f, 0.45f), new Color(0.12f, 0.52f, 0.22f));
+
+            // 마시멜로 네모 머리 (귀·코 없는 둥근 네모 장난감 스타일)
+            GameObject head = RoundedBoxPart("Head", _pivot, new Vector3(0f, 0.78f, 0f), new Vector3(0.76f, 0.64f, 0.64f), 0.18f, palette.Skin);
             _head = head.transform;
             _headHome = _head.localPosition;
 
-            Part("Hair", PrimitiveType.Sphere, _head, new Vector3(0f, 0.22f, -0.03f), new Vector3(0.98f, 0.42f, 0.92f), new Color(0.09f, 0.08f, 0.10f));
-            Part("EyeL", PrimitiveType.Sphere, _head, new Vector3(-0.17f, 0.05f, 0.42f), new Vector3(0.16f, 0.18f, 0.12f), Color.white);
-            Part("EyeR", PrimitiveType.Sphere, _head, new Vector3(0.17f, 0.05f, 0.42f), new Vector3(0.16f, 0.18f, 0.12f), Color.white);
-            Part("PupilL", PrimitiveType.Sphere, _head, new Vector3(-0.17f, 0.04f, 0.48f), new Vector3(0.07f, 0.08f, 0.05f), new Color(0.08f, 0.08f, 0.10f));
-            Part("PupilR", PrimitiveType.Sphere, _head, new Vector3(0.17f, 0.04f, 0.48f), new Vector3(0.07f, 0.08f, 0.05f), new Color(0.08f, 0.08f, 0.10f));
+            // 이마에 두른 빨간 넥타이 머리띠 + 늘어뜨린 꼬리
+            GameObject headband = RoundedBoxPart("Headband", _head, new Vector3(0f, 0.15f, 0f), new Vector3(0.79f, 0.085f, 0.67f), 0.025f, palette.Tie);
+            headband.transform.localRotation = Quaternion.Euler(0f, 0f, 7f);
+            Part("HeadbandKnot", PrimitiveType.Sphere, _head, new Vector3(-0.37f, 0.11f, 0.14f), new Vector3(0.10f, 0.10f, 0.10f), palette.Tie);
+            GameObject bandTail = Part("HeadbandTail", PrimitiveType.Cube, _head, new Vector3(-0.40f, -0.02f, 0.13f), new Vector3(0.08f, 0.22f, 0.03f), palette.Tie);
+            bandTail.transform.localRotation = Quaternion.Euler(0f, 15f, -10f);
 
-            // 취한 볼 + 입
-            Part("CheekL", PrimitiveType.Sphere, _head, new Vector3(-0.30f, -0.12f, 0.34f), new Vector3(0.22f, 0.16f, 0.12f), new Color(0.95f, 0.45f, 0.45f));
-            Part("CheekR", PrimitiveType.Sphere, _head, new Vector3(0.30f, -0.12f, 0.34f), new Vector3(0.22f, 0.16f, 0.12f), new Color(0.95f, 0.45f, 0.45f));
-            Part("Mouth", PrimitiveType.Cube, _head, new Vector3(0f, -0.24f, 0.44f), new Vector3(0.16f, 0.05f, 0.04f), new Color(0.35f, 0.12f, 0.14f));
+            // 큰 사시 눈알 + 반쯤 감긴 눈꺼풀
+            Part("EyeL", PrimitiveType.Sphere, _head, new Vector3(-0.17f, 0.03f, 0.30f), new Vector3(0.20f, 0.21f, 0.12f), Color.white);
+            Part("EyeR", PrimitiveType.Sphere, _head, new Vector3(0.17f, 0.03f, 0.30f), new Vector3(0.20f, 0.21f, 0.12f), Color.white);
+            Part("EyelidL", PrimitiveType.Sphere, _head, new Vector3(-0.17f, 0.08f, 0.31f), new Vector3(0.21f, 0.12f, 0.12f), palette.Skin);
+            Part("EyelidR", PrimitiveType.Sphere, _head, new Vector3(0.17f, 0.08f, 0.31f), new Vector3(0.21f, 0.12f, 0.12f), palette.Skin);
+            Part("PupilL", PrimitiveType.Sphere, _head, new Vector3(-0.21f, 0.01f, 0.35f), new Vector3(0.055f, 0.055f, 0.04f), new Color(0.08f, 0.08f, 0.10f));
+            Part("PupilR", PrimitiveType.Sphere, _head, new Vector3(0.20f, 0.05f, 0.35f), new Vector3(0.055f, 0.055f, 0.04f), new Color(0.08f, 0.08f, 0.10f));
 
-            // 비뚤어진 넥타이
-            GameObject tie = Part("Tie", PrimitiveType.Cube, _pivot, new Vector3(0.02f, 0.16f, 0.24f), new Vector3(0.1f, 0.34f, 0.05f), palette.Tie);
-            tie.transform.localRotation = Quaternion.Euler(0f, 0f, 14f);
+            // 취한 홍조 + 헤벌레 입 + 분홍 혀 + 침
+            Part("CheekL", PrimitiveType.Sphere, _head, new Vector3(-0.24f, -0.09f, 0.29f), new Vector3(0.22f, 0.14f, 0.09f), new Color(0.95f, 0.42f, 0.42f));
+            Part("CheekR", PrimitiveType.Sphere, _head, new Vector3(0.24f, -0.09f, 0.29f), new Vector3(0.22f, 0.14f, 0.09f), new Color(0.95f, 0.42f, 0.42f));
+            Part("Mouth", PrimitiveType.Sphere, _head, new Vector3(0f, -0.14f, 0.30f), new Vector3(0.22f, 0.11f, 0.07f), new Color(0.22f, 0.07f, 0.08f));
+            GameObject tongue = Part("Tongue", PrimitiveType.Sphere, _head, new Vector3(0.05f, -0.18f, 0.33f), new Vector3(0.07f, 0.09f, 0.05f), new Color(0.96f, 0.48f, 0.58f));
+            tongue.transform.localRotation = Quaternion.Euler(22f, 0f, -15f);
+            Part("Drool", PrimitiveType.Capsule, _head, new Vector3(0.06f, -0.24f, 0.34f), new Vector3(0.03f, 0.05f, 0.03f), new Color(0.75f, 0.90f, 0.98f));
+
+            // 비뚤어진 빨간 넥타이
+            GameObject tie = Part("Tie", PrimitiveType.Cube, _pivot, new Vector3(0.03f, 0.20f, 0.25f), new Vector3(0.09f, 0.26f, 0.04f), palette.Tie);
+            tie.transform.localRotation = Quaternion.Euler(0f, 0f, 16f);
             _tie = tie.transform;
-            Part("TieKnot", PrimitiveType.Cube, _pivot, new Vector3(0.02f, 0.36f, 0.23f), new Vector3(0.11f, 0.08f, 0.07f), palette.Tie);
+            Part("TieKnot", PrimitiveType.Cube, _pivot, new Vector3(0.01f, 0.34f, 0.25f), new Vector3(0.10f, 0.07f, 0.06f), palette.Tie);
+        }
+
+        private static GameObject RoundedBoxPart(string name, Transform parent, Vector3 localPosition, Vector3 size, float radius, Color color)
+        {
+            GameObject part = new GameObject(name);
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPosition;
+
+            MeshFilter filter = part.AddComponent<MeshFilter>();
+            filter.sharedMesh = CreateRoundedBoxMesh(size, radius, 6);
+
+            MeshRenderer renderer = part.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = PrototypeMaterials.Get($"char_{ColorUtility.ToHtmlStringRGB(color)}", color);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            return part;
+        }
+
+        private static Mesh CreateRoundedBoxMesh(Vector3 size, float radius, int segments)
+        {
+            float r = Mathf.Min(radius, Mathf.Min(size.x, Mathf.Min(size.y, size.z)) * 0.45f);
+            Vector3 half = size * 0.5f;
+            Vector3 inner = new Vector3(Mathf.Max(0.001f, half.x - r), Mathf.Max(0.001f, half.y - r), Mathf.Max(0.001f, half.z - r));
+
+            int grid = segments + 1;
+            int vertsPerFace = grid * grid;
+            Vector3[] vertices = new Vector3[vertsPerFace * 6];
+            Vector3[] normals = new Vector3[vertsPerFace * 6];
+            int[] triangles = new int[segments * segments * 6 * 6];
+
+            Vector3[] faceNormals = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+            Vector3[] faceTangents = { Vector3.forward, Vector3.back, Vector3.right, Vector3.right, Vector3.left, Vector3.right };
+            Vector3[] faceBitangents = { Vector3.up, Vector3.up, Vector3.forward, Vector3.back, Vector3.up, Vector3.up };
+
+            int vOffset = 0;
+            int tOffset = 0;
+
+            for (int f = 0; f < 6; f++)
+            {
+                Vector3 n = faceNormals[f];
+                Vector3 uAxis = faceTangents[f];
+                Vector3 vAxis = faceBitangents[f];
+
+                for (int y = 0; y < grid; y++)
+                {
+                    float v = (float)y / segments * 2f - 1f;
+                    for (int x = 0; x < grid; x++)
+                    {
+                        float u = (float)x / segments * 2f - 1f;
+                        Vector3 raw = Vector3.Scale(n + uAxis * u + vAxis * v, half);
+                        Vector3 clamped = new Vector3(
+                            Mathf.Clamp(raw.x, -inner.x, inner.x),
+                            Mathf.Clamp(raw.y, -inner.y, inner.y),
+                            Mathf.Clamp(raw.z, -inner.z, inner.z));
+
+                        Vector3 dir = raw - clamped;
+                        Vector3 normal = dir.sqrMagnitude > 0.000001f ? dir.normalized : n;
+
+                        int idx = vOffset + y * grid + x;
+                        vertices[idx] = clamped + normal * r;
+                        normals[idx] = normal;
+                    }
+                }
+
+                for (int y = 0; y < segments; y++)
+                {
+                    for (int x = 0; x < segments; x++)
+                    {
+                        int a = vOffset + y * grid + x;
+                        int b = a + 1;
+                        int c = a + grid;
+                        int d = c + 1;
+
+                        triangles[tOffset++] = a;
+                        triangles[tOffset++] = c;
+                        triangles[tOffset++] = b;
+                        triangles[tOffset++] = b;
+                        triangles[tOffset++] = c;
+                        triangles[tOffset++] = d;
+                    }
+                }
+
+                vOffset += vertsPerFace;
+            }
+
+            Mesh mesh = new Mesh { name = "RoundedBox" };
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private Transform LimbPivot(string name, Vector3 localPosition)
@@ -181,8 +297,12 @@ namespace Velo.StumbleHome.Player
 
             float standing = (1f - Mathf.Clamp01(Locomotion)) * (1f - _smoothedFall);
             float urgency = Mathf.Clamp01(IdleUrgency) * standing;
-            float idleSideSway = (Mathf.Sin(_time * 2.6f) * 7f + Mathf.Sin(_time * 5.1f) * 3.5f) * (1f + urgency * 1.6f);
-            float idleFrontSway = (Mathf.Cos(_time * 2.1f) * 4.5f + Mathf.Sin(_time * 4.3f) * 2.5f) * (1f + urgency * 1.8f) * standing;
+
+            // Perlin 노이즈 기반의 불규칙한 비틀거림 (매번 다른 패턴)
+            float nSide = Mathf.PerlinNoise(_time * 1.9f + _wobbleSeed, 0.31f) * 2f - 1f;
+            float nFront = Mathf.PerlinNoise(0.73f, _time * 1.7f + _wobbleSeed) * 2f - 1f;
+            float idleSideSway = (nSide * 11f + Mathf.Sin(_time * 3.4f + _wobbleSeed) * 3.5f) * (1f + urgency * 1.5f);
+            float idleFrontSway = (nFront * 8.5f + Mathf.Cos(_time * 2.9f + _wobbleSeed) * 2.5f) * (1f + urgency * 1.6f) * standing;
 
             float tilt = _smoothedBalance * 26f + idleSideSway * (1f - _smoothedFall);
             if (Stun) tilt += Mathf.Sin(_time * 48f) * 6f;
@@ -193,10 +313,10 @@ namespace Velo.StumbleHome.Player
                 Quaternion.Euler(fallPitch, SpinAngle, tilt),
                 1f - Mathf.Exp(-14f * dt));
 
-            // 걷기 사이클 + 서 있을 때 중심 잡으려는 잔발·팔 휘저음
+            // 걷기 사이클 + 서 있을 때 중심 잡으려는 불규칙한 잔발·팔 휘저음
             float swing = Mathf.Sin(_walkCycle) * 34f * Mathf.Clamp01(Locomotion);
-            float shuffle = Mathf.Sin(_time * 7.5f) * 12f * urgency;
-            float armFlail = Mathf.Sin(_time * 8.5f) * (10f + urgency * 28f) * standing;
+            float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 18f * (0.25f + urgency);
+            float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (14f + urgency * 32f) * standing;
             float panicLift = (Mathf.Abs(_smoothedBalance) * 22f + urgency * 32f) * (1f - _smoothedFall);
 
             _legLeft.localRotation = Quaternion.Euler(swing + shuffle, 0f, 3f + urgency * 5f);
