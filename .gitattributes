@@ -1,0 +1,28 @@
+# Unity asset merge settings
+# Force text serialization in the editor (Edit > Project Settings > Editor > Asset Serialization = Force Text).
+
+* text=auto
+
+*.cs      text diff=csharp
+*.shader  text
+*.compute text
+*.hlsl    text
+*.cginc   text
+*.json    text
+*.md      text
+
+# Unity YAML scenes and assets: merge with UnityYAMLMerge when configured
+*.unity   merge=unityyamlmerge eol=lf
+*.prefab  merge=unityyamlmerge eol=lf
+*.asset   merge=unityyamlmerge eol=lf
+*.mat     merge=unityyamlmerge eol=lf
+*.controller merge=unityyamlmerge eol=lf
+*.overrideController merge=unityyamlmerge eol=lf
+
+# Binary assets
+*.png     binary
+*.jpg     binary
+*.psd     binary
+*.fbx     binary
+*.wav     binary
+*.mp3     binary
