@@ -58,6 +58,9 @@ namespace Velo.StumbleHome.Player
         /// <summary>펀치 반작용 회전각(도).</summary>
         public float SpinAngle { get; set; }
 
+        /// <summary>0~1 가만히 서 있어서 넘어지기 직전까지의 위태로운 정도.</summary>
+        public float IdleUrgency { get; set; }
+
         public bool Stun { get; set; }
         public bool ThrowUp { get; set; }
 
@@ -176,28 +179,36 @@ namespace Velo.StumbleHome.Player
             _smoothedFall = Mathf.MoveTowards(_smoothedFall, Mathf.Clamp01(FallBlend), dt * 2.5f);
             _walkCycle += Mathf.Clamp01(Locomotion) * dt * 9f;
 
-            float idleWobble = Mathf.Sin(_time * 2.2f) * 3.5f;
-            float tilt = _smoothedBalance * 26f + idleWobble * (1f - _smoothedFall);
+            float standing = (1f - Mathf.Clamp01(Locomotion)) * (1f - _smoothedFall);
+            float urgency = Mathf.Clamp01(IdleUrgency) * standing;
+            float idleSideSway = (Mathf.Sin(_time * 2.6f) * 7f + Mathf.Sin(_time * 5.1f) * 3.5f) * (1f + urgency * 1.6f);
+            float idleFrontSway = (Mathf.Cos(_time * 2.1f) * 4.5f + Mathf.Sin(_time * 4.3f) * 2.5f) * (1f + urgency * 1.8f) * standing;
+
+            float tilt = _smoothedBalance * 26f + idleSideSway * (1f - _smoothedFall);
             if (Stun) tilt += Mathf.Sin(_time * 48f) * 6f;
 
-            float fallPitch = _smoothedFall * 82f;
+            float fallPitch = _smoothedFall * 82f + idleFrontSway;
             _pivot.localRotation = Quaternion.Slerp(
                 _pivot.localRotation,
                 Quaternion.Euler(fallPitch, SpinAngle, tilt),
                 1f - Mathf.Exp(-14f * dt));
 
-            // 걷기 사이클
+            // 걷기 사이클 + 서 있을 때 중심 잡으려는 잔발·팔 휘저음
             float swing = Mathf.Sin(_walkCycle) * 34f * Mathf.Clamp01(Locomotion);
-            _legLeft.localRotation = Quaternion.Euler(swing, 0f, 3f);
-            _legRight.localRotation = Quaternion.Euler(-swing, 0f, -3f);
-            _armLeft.localRotation = Quaternion.Euler(-swing * 0.8f, 0f, 18f + _smoothedBalance * 22f);
-            _armRight.localRotation = Quaternion.Euler(swing * 0.8f, 0f, -18f + _smoothedBalance * 22f);
+            float shuffle = Mathf.Sin(_time * 7.5f) * 12f * urgency;
+            float armFlail = Mathf.Sin(_time * 8.5f) * (10f + urgency * 28f) * standing;
+            float panicLift = (Mathf.Abs(_smoothedBalance) * 22f + urgency * 32f) * (1f - _smoothedFall);
+
+            _legLeft.localRotation = Quaternion.Euler(swing + shuffle, 0f, 3f + urgency * 5f);
+            _legRight.localRotation = Quaternion.Euler(-swing - shuffle, 0f, -3f - urgency * 5f);
+            _armLeft.localRotation = Quaternion.Euler(-swing * 0.8f + armFlail, 0f, 18f + _smoothedBalance * 22f + panicLift);
+            _armRight.localRotation = Quaternion.Euler(swing * 0.8f - armFlail, 0f, -18f + _smoothedBalance * 22f - panicLift);
 
             // 술 취한 고개 흔들림 + 토할 때 숙이기
-            float headRoll = Mathf.Sin(_time * 1.7f) * 4f + _smoothedBalance * 14f;
-            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.4f) * 3f;
-            _head.localRotation = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.3f) * 6f, headRoll);
-            _head.localPosition = _headHome + new Vector3(0f, Mathf.Sin(_time * 2.2f + 0.6f) * 0.012f, 0f);
+            float headRoll = Mathf.Sin(_time * 1.9f) * (6f + urgency * 10f) + _smoothedBalance * 14f;
+            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.6f) * (5f + urgency * 8f);
+            _head.localRotation = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.5f) * (8f + urgency * 8f), headRoll);
+            _head.localPosition = _headHome + new Vector3(0f, Mathf.Sin(_time * 2.4f + 0.6f) * 0.016f, 0f);
 
             if (_tie != null)
             {

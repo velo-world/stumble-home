@@ -550,6 +550,7 @@ namespace Velo.StumbleHome.Player
             visual.FallBlend = fallBlend;
             visual.Locomotion = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier);
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
+            visual.IdleUrgency = _state == MotionState.Walking && _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;
             visual.Stun = _state == MotionState.Stunned;
             visual.ThrowUp = drunkMeter != null && drunkMeter.IsVulnerable;
         }
