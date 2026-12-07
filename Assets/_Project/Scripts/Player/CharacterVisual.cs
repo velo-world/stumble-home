@@ -557,7 +557,7 @@ namespace Velo.StumbleHome.Player
             float loco = Mathf.Clamp01(Locomotion);
             float horizSpeed = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z).magnitude;
             // 실제 이동 속도에 맞춰 보폭 위상을 진행시켜 발이 바닥에서 미끄러지는 느낌을 줄인다.
-            float cycleRate = loco > 0.05f ? Mathf.Max(4.2f, horizSpeed * 3.8f) : 0f;
+            float cycleRate = loco > 0.05f ? Mathf.Max(5.2f, horizSpeed * 4.6f) : 0f;
             _walkCycle += cycleRate * dt;
 
             // 1) 관절 스프링 강도 조절 — 취하거나 넘어질수록 흐느적거린다.
@@ -573,7 +573,7 @@ namespace Velo.StumbleHome.Player
             float standing = (1f - loco) * _activeStrength;
             float urgency = Mathf.Clamp01(IdleUrgency) * standing;
 
-            float swing = Mathf.Sin(_walkCycle) * 54f * loco;
+            float swing = Mathf.Sin(_walkCycle) * 62f * loco;
             float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 22f * (0.25f + urgency);
             float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (18f + urgency * 36f) * standing;
             float panicLift = (Mathf.Abs(_smoothedBalance) * 24f + urgency * 34f) * _activeStrength;
@@ -623,11 +623,7 @@ namespace Velo.StumbleHome.Player
 
             if (_activeStrength <= 0.01f)
             {
-                // 넘어진 상태: 기어가기 힘만 살짝 보탠다
-                if (_desiredVelocity.sqrMagnitude > 0.01f)
-                {
-                    _pelvisBody.AddForce(_desiredVelocity * 4.5f, ForceMode.Acceleration);
-                }
+                // 넘어진 상태: 물리 관성으로만 굴러가고 조작 이동은 막는다.
                 return;
             }
 
@@ -664,8 +660,8 @@ namespace Velo.StumbleHome.Player
                 _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 95f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
 
-            // 5) 발 디딤에 맞춘 추진력: 발이 땅을 딛고 미는 순간에 추진력이 65% 더 실린다.
-            float stepPushScale = loco > 0.05f ? Mathf.Lerp(0.45f, 1.45f, stancePhase) : 1f;
+            // 5) 발 디딤에 맞춘 추진력: 발이 땅을 딛는 정점에서만 강하게 밀고 발 바꿀 땐 감속한다.
+            float stepPushScale = loco > 0.05f ? Mathf.Lerp(0.18f, 1.65f, stancePhase * stancePhase) : 1f;
             Vector3 steppedDesiredVel = _desiredVelocity * stepPushScale;
             Vector3 currentHoriz = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z);
             Vector3 velocityDiff = steppedDesiredVel - currentHoriz;

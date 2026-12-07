@@ -390,24 +390,14 @@ namespace Velo.StumbleHome.Player
         {
             _stateTimer += dt;
 
-            // 넘어진 채로도 기어가기는 가능하다(GDD 4.4) — 래그돌 상태에서도 꿈틀거리며 이동
-            Vector2 crawlInput = new Vector2(StumbleInput.CounterAxis, StumbleInput.MoveAxis);
-            if (crawlInput.sqrMagnitude > 1f) crawlInput.Normalize();
-            GetCameraBasis(out Vector3 forward, out Vector3 right);
-            Vector3 crawlDir = forward * crawlInput.y + right * crawlInput.x;
-
+            // 넘어지는 중·누워 있는 동안엔 이동 입력을 막아 실제 물리 관성으로만 쓰러진다.
             if (visual != null && visual.IsActiveRagdollMode)
             {
-                visual.SetActiveControl(crawlDir * (walkSpeed * crawlSpeedFactor), BodyForward, 0f, 4f);
+                visual.SetActiveControl(Vector3.zero, BodyForward, 0f, 0f);
             }
-            else if (visual != null && visual.IsRagdollActive)
+            else if (visual == null || !visual.IsRagdollActive)
             {
-                visual.CrawlPush(crawlDir * (walkSpeed * crawlSpeedFactor * 12f));
-            }
-            else
-            {
-                Vector3 target = crawlDir * (walkSpeed * crawlSpeedFactor);
-                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, target, 1f - Mathf.Exp(-4f * dt));
+                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-4f * dt));
                 ApplyGravityAndMove(dt);
             }
 
