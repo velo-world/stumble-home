@@ -35,22 +35,22 @@ namespace Velo.StumbleHome.Player
         [Header("이동")]
         [SerializeField, Min(0f)] private float walkSpeed = 2.3f;
         [SerializeField, Min(0f)] private float sprintMultiplier = 1.8f;
-        [SerializeField, Min(0.1f)] private float acceleration = 9f;
-        [SerializeField, Min(0f)] private float turnSpeed = 540f;
+        [SerializeField, Min(0.1f)] private float acceleration = 4.8f;
+        [SerializeField, Min(0f)] private float turnSpeed = 260f;
         [SerializeField] private float gravity = -22f;
 
         [Header("중심 · 비틀거림")]
         [Tooltip("가만히 서 있을 때 넘어지기까지 걸리는 시간(초). 자전거 원리.")]
         [SerializeField, Min(0.1f)] private float idleFallDelay = 1.5f;
-        [SerializeField, Min(0f)] private float swaySpeed = 1f;
+        [SerializeField, Min(0f)] private float swaySpeed = 1.25f;
         [Tooltip("중심이 한쪽으로 흐트러지는 속도(1/초).")]
-        [SerializeField, Min(0f)] private float driftSpeed = 1f;
+        [SerializeField, Min(0f)] private float driftSpeed = 1.15f;
         [Tooltip("A/D로 되돌리는 속도(1/초).")]
         [SerializeField, Min(0f)] private float counterSpeed = 1.1f;
         [Tooltip("마우스 이동 1px당 중심 보정량.")]
         [SerializeField, Min(0f)] private float mouseCounterStrength = 0.0008f;
         [Tooltip("중심이 흐트러질 때 옆으로 밀리는 속도(m/s).")]
-        [SerializeField, Min(0f)] private float lateralDriftSpeed = 1.5f;
+        [SerializeField, Min(0f)] private float lateralDriftSpeed = 1.85f;
         [SerializeField, Min(0.1f)] private float fallThreshold = 0.92f;
         [Tooltip("Space 중심 잡을 때 흔들림 배율.")]
         [SerializeField, Range(0.05f, 1f)] private float centerSwayFactor = 0.3f;
@@ -641,6 +641,7 @@ namespace Velo.StumbleHome.Player
 
             visual.Balance = _balance;
             visual.FallBlend = fallBlend;
+            visual.IsGettingUp = _state == MotionState.GettingUp;
             visual.Locomotion = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier);
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
             visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
