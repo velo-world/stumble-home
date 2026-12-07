@@ -232,27 +232,27 @@ namespace Velo.StumbleHome.Player
 
             _pelvisBody = AddRagdollCapsule(_pivot.gameObject, new Vector3(0f, 0.14f, 0f), 0.23f, 0.56f, 1, 18f, zeroFriction);
             Rigidbody headRb = AddRagdollSphere(_head.gameObject, Vector3.zero, 0.30f, 5f, zeroFriction);
-            _headJoint = AttachJoint(_head.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 30f, 25f, 260f, 22f);
+            _headJoint = AttachJoint(_head.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -35f, 35f, 35f, 30f, 550f, 25f);
 
             Rigidbody armLRb = AddRagdollCapsule(_armLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
-            _armLJoint = AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 80f, 60f, 180f, 16f);
+            _armLJoint = AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -55f, 55f, 85f, 65f, 520f, 22f);
             AddRagdollCapsule(_elbowLeft.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
-            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 140f, 12f);
+            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -20f, 20f, 95f, 25f, 380f, 18f);
 
             Rigidbody armRRb = AddRagdollCapsule(_armRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
-            _armRJoint = AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 80f, 60f, 180f, 16f);
+            _armRJoint = AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -55f, 55f, 85f, 65f, 520f, 22f);
             AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
-            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 140f, 12f);
+            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -20f, 20f, 95f, 25f, 380f, 18f);
 
             Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
-            _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 70f, 45f, 280f, 22f);
+            _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -65f, 65f, 70f, 45f, 950f, 35f);
             AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
-            _kneeLJoint = AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f, 240f, 18f);
+            _kneeLJoint = AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 750f, 28f);
 
             Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
-            _legRJoint = AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 70f, 45f, 280f, 22f);
+            _legRJoint = AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -65f, 65f, 70f, 45f, 950f, 35f);
             AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
-            _kneeRJoint = AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f, 240f, 18f);
+            _kneeRJoint = AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 750f, 28f);
 
             // 자기 신체 부위끼리 겹쳐서 튀지 않도록 내부 충돌 전부 무시
             for (int i = 0; i < _ragdollColliders.Count; i++)
@@ -555,10 +555,10 @@ namespace Velo.StumbleHome.Player
             _smoothedBalance = Mathf.Lerp(_smoothedBalance, Mathf.Clamp(Balance, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
 
             float loco = Mathf.Clamp01(Locomotion);
-            _walkCycle += loco * dt * 8.5f;
+            _walkCycle += loco * dt * 10.5f;
 
             // 1) 관절 스프링 강도 조절 — 취하거나 넘어질수록 흐느적거린다.
-            float jointScale = _activeStrength <= 0.01f ? 0.03f : Mathf.Lerp(0.35f, 1f, _activeStrength);
+            float jointScale = _activeStrength <= 0.01f ? 0.02f : Mathf.Lerp(0.45f, 1f, _activeStrength);
             for (int i = 0; i < _limbJoints.Count; i++)
             {
                 JointDrive drive = _limbJoints[i].slerpDrive;
@@ -570,20 +570,20 @@ namespace Velo.StumbleHome.Player
             float standing = (1f - loco) * _activeStrength;
             float urgency = Mathf.Clamp01(IdleUrgency) * standing;
 
-            float swing = Mathf.Sin(_walkCycle) * 38f * loco;
-            float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 18f * (0.25f + urgency);
-            float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (16f + urgency * 34f) * standing;
-            float panicLift = (Mathf.Abs(_smoothedBalance) * 22f + urgency * 32f) * _activeStrength;
+            float swing = Mathf.Sin(_walkCycle) * 52f * loco;
+            float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 22f * (0.25f + urgency);
+            float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (18f + urgency * 36f) * standing;
+            float panicLift = (Mathf.Abs(_smoothedBalance) * 24f + urgency * 34f) * _activeStrength;
             float kickAngle = KickBlend * -84f;
 
-            Quaternion targetLegL = Quaternion.Euler(swing + shuffle + KickBlend * 18f, 0f, 3f + urgency * 5f);
-            Quaternion targetLegR = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), 0f, -3f - urgency * 5f);
-            Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.8f)) * 44f * loco, 0f, 0f);
-            Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(-_walkCycle + 0.8f)) * 44f * loco, 8f, KickBlend), 0f, 0f);
+            Quaternion targetLegL = Quaternion.Euler(swing + shuffle + KickBlend * 18f, 0f, 4f + urgency * 6f);
+            Quaternion targetLegR = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), 0f, -4f - urgency * 6f);
+            Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.8f)) * 68f * loco, 0f, 0f);
+            Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(-_walkCycle + 0.8f)) * 68f * loco, 8f, KickBlend), 0f, 0f);
 
             float pushUpReach = IsGettingUp ? -65f : 0f;
-            Quaternion targetArmL = Quaternion.Euler(-swing * 0.8f + armFlail + pushUpReach, 0f, 18f + _smoothedBalance * 22f + panicLift);
-            Quaternion targetArmR = Quaternion.Euler(swing * 0.8f - armFlail + pushUpReach, 0f, -18f + _smoothedBalance * 22f - panicLift);
+            Quaternion targetArmL = Quaternion.Euler(-swing * 1.1f + armFlail + pushUpReach, 0f, 20f + _smoothedBalance * 22f + panicLift);
+            Quaternion targetArmR = Quaternion.Euler(swing * 1.1f - armFlail + pushUpReach, 0f, -20f + _smoothedBalance * 22f - panicLift);
             Quaternion targetElbowL = Quaternion.Euler(-22f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * 28f * loco, 0f, 0f);
             Quaternion targetElbowR = Quaternion.Euler(-22f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * 28f * loco, 0f, 0f);
 
@@ -627,10 +627,11 @@ namespace Velo.StumbleHome.Player
                 return;
             }
 
-            // 4) 서 있기 호버 스프링 + 수직 세우기 토크 + 시선 회전 토크
+            // 4) 서 있기 호버 스프링(걸을 땐 상하 반동) + 수직 세우기 토크 + 시선 회전 토크
             if (_activeGrounded)
             {
-                float targetPelvisY = groundY + 0.50f;
+                float walkStepBob = Mathf.Abs(Mathf.Sin(_walkCycle)) * 0.06f * loco;
+                float targetPelvisY = groundY + 0.48f + walkStepBob;
                 float heightError = targetPelvisY - _pelvisBody.position.y;
                 float hoverForce = Mathf.Clamp(heightError * 115f * _activeStrength - _pelvisBody.linearVelocity.y * 16f, -30f, 55f);
                 _pelvisBody.AddForce(Vector3.up * hoverForce, ForceMode.Acceleration);
@@ -650,7 +651,8 @@ namespace Velo.StumbleHome.Player
             Vector3 currentFwd = Vector3.ProjectOnPlane(_pelvisBody.transform.forward, Vector3.up);
             if (currentFwd.sqrMagnitude > 0.001f)
             {
-                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up);
+                float walkTwist = Mathf.Sin(_walkCycle) * 14f * loco;
+                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist;
                 _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 38f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
 
