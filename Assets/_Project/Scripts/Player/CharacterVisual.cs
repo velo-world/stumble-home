@@ -161,10 +161,10 @@ namespace Velo.StumbleHome.Player
             Part("BeltBuckle", PrimitiveType.Cube, _pivot, new Vector3(0f, 0.01f, 0.24f), new Vector3(0.11f, 0.07f, 0.03f), new Color(0.72f, 0.74f, 0.78f));
 
             // 짧은 다리 (골반/무릎 구형 관절 캡으로 꺾여도 틈이 안 보이게 처리)
-            _legLeft = LimbPivot("LegPivotL", _pivot, new Vector3(-0.15f, -0.10f, 0f));
-            _legRight = LimbPivot("LegPivotR", _pivot, new Vector3(0.15f, -0.10f, 0f));
-            Part("HipCapL", PrimitiveType.Sphere, _legLeft, Vector3.zero, new Vector3(0.22f, 0.22f, 0.22f), palette.Pants);
-            Part("HipCapR", PrimitiveType.Sphere, _legRight, Vector3.zero, new Vector3(0.22f, 0.22f, 0.22f), palette.Pants);
+            _legLeft = LimbPivot("LegPivotL", _pivot, new Vector3(-0.14f, -0.09f, 0f));
+            _legRight = LimbPivot("LegPivotR", _pivot, new Vector3(0.14f, -0.09f, 0f));
+            Part("HipCapL", PrimitiveType.Sphere, _legLeft, Vector3.zero, new Vector3(0.23f, 0.23f, 0.23f), palette.Pants);
+            Part("HipCapR", PrimitiveType.Sphere, _legRight, Vector3.zero, new Vector3(0.23f, 0.23f, 0.23f), palette.Pants);
             Part("ThighL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.09f, 0f), new Vector3(0.205f, 0.12f, 0.205f), palette.Pants);
             Part("ThighR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.09f, 0f), new Vector3(0.205f, 0.12f, 0.205f), palette.Pants);
 
@@ -181,11 +181,11 @@ namespace Velo.StumbleHome.Player
             Part("ShoeSoleL", PrimitiveType.Cube, _kneeLeft, new Vector3(0f, -0.20f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
             Part("ShoeSoleR", PrimitiveType.Cube, _kneeRight, new Vector3(0f, -0.20f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
 
-            // 짧은 팔 (어깨 둥근 소매 + 팔꿈치 피부 관절 캡 + 전완 피부 + 소주병)
-            _armLeft = LimbPivot("ArmPivotL", _pivot, new Vector3(-0.31f, 0.34f, 0f));
-            _armRight = LimbPivot("ArmPivotR", _pivot, new Vector3(0.31f, 0.34f, 0f));
-            Part("ShoulderCapL", PrimitiveType.Sphere, _armLeft, Vector3.zero, new Vector3(0.18f, 0.18f, 0.18f), palette.Shirt);
-            Part("ShoulderCapR", PrimitiveType.Sphere, _armRight, Vector3.zero, new Vector3(0.18f, 0.18f, 0.18f), palette.Shirt);
+            // 짧은 팔 (몸통 안쪽으로 자연스럽게 파고드는 어깨 + 팔꿈치 피부 관절 캡)
+            _armLeft = LimbPivot("ArmPivotL", _pivot, new Vector3(-0.26f, 0.33f, 0f));
+            _armRight = LimbPivot("ArmPivotR", _pivot, new Vector3(0.26f, 0.33f, 0f));
+            Part("ShoulderCapL", PrimitiveType.Sphere, _armLeft, Vector3.zero, new Vector3(0.20f, 0.20f, 0.20f), palette.Shirt);
+            Part("ShoulderCapR", PrimitiveType.Sphere, _armRight, Vector3.zero, new Vector3(0.20f, 0.20f, 0.20f), palette.Shirt);
             Part("UpperArmL", PrimitiveType.Capsule, _armLeft, new Vector3(0f, -0.09f, 0f), new Vector3(0.165f, 0.11f, 0.165f), palette.Shirt);
             Part("UpperArmR", PrimitiveType.Capsule, _armRight, new Vector3(0f, -0.09f, 0f), new Vector3(0.165f, 0.11f, 0.165f), palette.Shirt);
             Part("SleeveCuffL", PrimitiveType.Cylinder, _armLeft, new Vector3(0f, -0.16f, 0f), new Vector3(0.18f, 0.025f, 0.18f), new Color(0.86f, 0.86f, 0.84f));
@@ -256,24 +256,24 @@ namespace Velo.StumbleHome.Player
             _headJoint = AttachJoint(_head.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -35f, 35f, 35f, 30f, 550f, 25f);
 
             Rigidbody armLRb = AddRagdollCapsule(_armLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
-            _armLJoint = AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -55f, 55f, 85f, 65f, 520f, 22f);
+            _armLJoint = AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -110f, 75f, 25f, 75f, 520f, 22f);
             AddRagdollCapsule(_elbowLeft.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
-            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -20f, 20f, 95f, 25f, 380f, 18f);
+            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 420f, 18f);
 
             Rigidbody armRRb = AddRagdollCapsule(_armRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
-            _armRJoint = AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -55f, 55f, 85f, 65f, 520f, 22f);
+            _armRJoint = AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -110f, 75f, 25f, 75f, 520f, 22f);
             AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
-            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -20f, 20f, 95f, 25f, 380f, 18f);
+            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 420f, 18f);
 
             Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
-            _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -65f, 65f, 70f, 45f, 950f, 35f);
+            _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -85f, 65f, 15f, 25f, 950f, 35f);
             AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
-            _kneeLJoint = AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 750f, 28f);
+            _kneeLJoint = AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -5f, 120f, 5f, 5f, 800f, 28f);
 
             Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
-            _legRJoint = AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -65f, 65f, 70f, 45f, 950f, 35f);
+            _legRJoint = AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -85f, 65f, 15f, 25f, 950f, 35f);
             AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
-            _kneeRJoint = AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 750f, 28f);
+            _kneeRJoint = AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -5f, 120f, 5f, 5f, 800f, 28f);
 
             // 자기 신체 부위끼리 겹쳐서 튀지 않도록 내부 충돌 전부 무시
             for (int i = 0; i < _ragdollColliders.Count; i++)

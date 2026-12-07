@@ -151,6 +151,7 @@ namespace Velo.StumbleHome.Player
         private Vector3 _spawnPoint;
         private bool _spawnCaptured;
         private float _stumbleSeed;
+        private PrototypeAudio _audio;
 
         private string _lastFallReason = string.Empty;
         private float _lastFallTime = -99f;
@@ -167,6 +168,7 @@ namespace Velo.StumbleHome.Player
 
             if (drunkMeter == null) drunkMeter = GetComponent<DrunkMeter>();
             if (visual == null) visual = GetComponentInChildren<CharacterVisual>();
+            _audio = PrototypeAudio.EnsureOn(gameObject);
         }
 
         private void Start()
@@ -527,6 +529,7 @@ namespace Velo.StumbleHome.Player
             _lastFallTime = Time.time;
             _fallCount++;
 
+            if (_audio != null) _audio.PlayFall();
             Fell?.Invoke(reason);
             if (logStateChanges) Debug.Log($"[DrunkPlayer] Fell: {reason}", this);
         }
@@ -568,6 +571,7 @@ namespace Velo.StumbleHome.Player
             _punchCooldownRemaining = punchCooldown;
             _spinTimer = punchSpinDuration;
             _spinActive = true;
+            if (_audio != null) _audio.PlayPunch();
 
             Vector3 chest = BodyPosition + Vector3.up * 0.55f;
             Vector3 center = chest + BodyForward * (punchRange * 0.5f);
@@ -619,6 +623,7 @@ namespace Velo.StumbleHome.Player
             _kickCooldownRemaining = kickCooldown;
             _kickTimer = kickAnimDuration;
             _kickActive = true;
+            if (_audio != null) _audio.PlayKick();
 
             Vector3 hip = BodyPosition + Vector3.up * 0.15f;
             Vector3 center = hip + BodyForward * (kickRange * 0.55f);
