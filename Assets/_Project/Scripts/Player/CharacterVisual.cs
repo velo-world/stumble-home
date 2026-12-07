@@ -305,7 +305,7 @@ namespace Velo.StumbleHome.Player
             ConfigurableJoint joint = host.AddComponent<ConfigurableJoint>();
             joint.connectedBody = connectedBody;
             joint.axis = axis;
-            joint.swingAxis = swingAxis;
+            joint.secondaryAxis = swingAxis;
             joint.xMotion = ConfigurableJointMotion.Locked;
             joint.yMotion = ConfigurableJointMotion.Locked;
             joint.zMotion = ConfigurableJointMotion.Locked;
@@ -379,12 +379,12 @@ namespace Velo.StumbleHome.Player
             for (int i = 0; i < _ragdollBodies.Count; i++)
             {
                 Rigidbody rb = _ragdollBodies[i];
-                rb.isKinematic = !active;
-                if (!active)
+                if (!active && !rb.isKinematic)
                 {
                     rb.linearVelocity = Vector3.zero;
                     rb.angularVelocity = Vector3.zero;
                 }
+                rb.isKinematic = !active;
             }
         }
 
