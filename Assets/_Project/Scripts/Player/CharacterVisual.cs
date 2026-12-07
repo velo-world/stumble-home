@@ -145,37 +145,58 @@ namespace Velo.StumbleHome.Player
             _pivotHome = new Vector3(0f, 0.44f, 0f);
             _pivot.localPosition = _pivotHome;
 
-            // 2.5등신 통통 몸통 — 짧은 셔츠 위로 뱃살이 삐져나온 직장인 비율
+            // 2.5등신 통통 몸통 — 짧은 셔츠 위로 뱃살이 삐져나온 직장인 비율 + 옷깃·주머니
             Part("ShirtTorso", PrimitiveType.Capsule, _pivot, new Vector3(0f, 0.28f, 0f), new Vector3(0.56f, 0.22f, 0.48f), palette.Shirt);
+            Part("Neck", PrimitiveType.Cylinder, _pivot, new Vector3(0f, 0.48f, 0f), new Vector3(0.24f, 0.09f, 0.22f), palette.Skin);
+            GameObject collarL = Part("CollarL", PrimitiveType.Cube, _pivot, new Vector3(-0.08f, 0.41f, 0.17f), new Vector3(0.14f, 0.06f, 0.12f), palette.Shirt);
+            collarL.transform.localRotation = Quaternion.Euler(22f, -15f, -24f);
+            GameObject collarR = Part("CollarR", PrimitiveType.Cube, _pivot, new Vector3(0.08f, 0.41f, 0.17f), new Vector3(0.14f, 0.06f, 0.12f), palette.Shirt);
+            collarR.transform.localRotation = Quaternion.Euler(22f, 15f, 24f);
+            Part("ShirtPocket", PrimitiveType.Cube, _pivot, new Vector3(0.15f, 0.26f, 0.22f), new Vector3(0.10f, 0.11f, 0.03f), new Color(0.86f, 0.86f, 0.84f));
+
             Part("Belly", PrimitiveType.Sphere, _pivot, new Vector3(0f, 0.08f, 0.05f), new Vector3(0.56f, 0.34f, 0.50f), palette.Skin);
             Part("BellyButton", PrimitiveType.Sphere, _pivot, new Vector3(0f, 0.06f, 0.29f), new Vector3(0.04f, 0.04f, 0.03f), new Color(0.75f, 0.55f, 0.46f));
-            Part("PantsPelvis", PrimitiveType.Cylinder, _pivot, new Vector3(0f, -0.05f, 0f), new Vector3(0.52f, 0.11f, 0.46f), palette.Pants);
+            Part("PantsPelvis", PrimitiveType.Capsule, _pivot, new Vector3(0f, -0.05f, 0f), new Vector3(0.53f, 0.15f, 0.47f), palette.Pants);
             Part("Belt", PrimitiveType.Cylinder, _pivot, new Vector3(0f, 0.01f, 0f), new Vector3(0.54f, 0.03f, 0.48f), new Color(0.12f, 0.12f, 0.14f));
             Part("BeltBuckle", PrimitiveType.Cube, _pivot, new Vector3(0f, 0.01f, 0.24f), new Vector3(0.11f, 0.07f, 0.03f), new Color(0.72f, 0.74f, 0.78f));
 
-            // 짧은 다리 (고관절 → 허벅지 → 무릎 관절 → 종아리 + 신발)
+            // 짧은 다리 (골반/무릎 구형 관절 캡으로 꺾여도 틈이 안 보이게 처리)
             _legLeft = LimbPivot("LegPivotL", _pivot, new Vector3(-0.15f, -0.10f, 0f));
             _legRight = LimbPivot("LegPivotR", _pivot, new Vector3(0.15f, -0.10f, 0f));
-            Part("ThighL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.09f, 0f), new Vector3(0.20f, 0.10f, 0.20f), palette.Pants);
-            Part("ThighR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.09f, 0f), new Vector3(0.20f, 0.10f, 0.20f), palette.Pants);
+            Part("HipCapL", PrimitiveType.Sphere, _legLeft, Vector3.zero, new Vector3(0.22f, 0.22f, 0.22f), palette.Pants);
+            Part("HipCapR", PrimitiveType.Sphere, _legRight, Vector3.zero, new Vector3(0.22f, 0.22f, 0.22f), palette.Pants);
+            Part("ThighL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.09f, 0f), new Vector3(0.205f, 0.12f, 0.205f), palette.Pants);
+            Part("ThighR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.09f, 0f), new Vector3(0.205f, 0.12f, 0.205f), palette.Pants);
 
             _kneeLeft = LimbPivot("KneeL", _legLeft, new Vector3(0f, -0.17f, 0f));
             _kneeRight = LimbPivot("KneeR", _legRight, new Vector3(0f, -0.17f, 0f));
-            Part("ShinL", PrimitiveType.Capsule, _kneeLeft, new Vector3(0f, -0.08f, 0f), new Vector3(0.18f, 0.09f, 0.18f), palette.Pants);
-            Part("ShinR", PrimitiveType.Capsule, _kneeRight, new Vector3(0f, -0.08f, 0f), new Vector3(0.18f, 0.09f, 0.18f), palette.Pants);
-            Part("ShoeL", PrimitiveType.Sphere, _kneeLeft, new Vector3(0f, -0.15f, 0.06f), new Vector3(0.22f, 0.12f, 0.32f), palette.Shoe);
-            Part("ShoeR", PrimitiveType.Sphere, _kneeRight, new Vector3(0f, -0.15f, 0.06f), new Vector3(0.22f, 0.12f, 0.32f), palette.Shoe);
+            Part("KneeCapL", PrimitiveType.Sphere, _kneeLeft, Vector3.zero, new Vector3(0.19f, 0.19f, 0.19f), palette.Pants);
+            Part("KneeCapR", PrimitiveType.Sphere, _kneeRight, Vector3.zero, new Vector3(0.19f, 0.19f, 0.19f), palette.Pants);
+            Part("ShinL", PrimitiveType.Capsule, _kneeLeft, new Vector3(0f, -0.08f, 0f), new Vector3(0.185f, 0.11f, 0.185f), palette.Pants);
+            Part("ShinR", PrimitiveType.Capsule, _kneeRight, new Vector3(0f, -0.08f, 0f), new Vector3(0.185f, 0.11f, 0.185f), palette.Pants);
+            Part("PantCuffL", PrimitiveType.Cylinder, _kneeLeft, new Vector3(0f, -0.13f, 0f), new Vector3(0.20f, 0.025f, 0.20f), new Color(0.12f, 0.13f, 0.18f));
+            Part("PantCuffR", PrimitiveType.Cylinder, _kneeRight, new Vector3(0f, -0.13f, 0f), new Vector3(0.20f, 0.025f, 0.20f), new Color(0.12f, 0.13f, 0.18f));
+            Part("ShoeL", PrimitiveType.Sphere, _kneeLeft, new Vector3(0f, -0.16f, 0.06f), new Vector3(0.22f, 0.11f, 0.31f), palette.Shoe);
+            Part("ShoeR", PrimitiveType.Sphere, _kneeRight, new Vector3(0f, -0.16f, 0.06f), new Vector3(0.22f, 0.11f, 0.31f), palette.Shoe);
+            Part("ShoeSoleL", PrimitiveType.Cube, _kneeLeft, new Vector3(0f, -0.20f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
+            Part("ShoeSoleR", PrimitiveType.Cube, _kneeRight, new Vector3(0f, -0.20f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
 
-            // 짧은 팔 (어깨 → 상완 → 팔꿈치 관절 → 전완 + 손 + 오른손 소주병)
-            _armLeft = LimbPivot("ArmPivotL", _pivot, new Vector3(-0.32f, 0.34f, 0f));
-            _armRight = LimbPivot("ArmPivotR", _pivot, new Vector3(0.32f, 0.34f, 0f));
-            Part("UpperArmL", PrimitiveType.Capsule, _armLeft, new Vector3(0f, -0.09f, 0f), new Vector3(0.15f, 0.10f, 0.15f), palette.Shirt);
-            Part("UpperArmR", PrimitiveType.Capsule, _armRight, new Vector3(0f, -0.09f, 0f), new Vector3(0.15f, 0.10f, 0.15f), palette.Shirt);
+            // 짧은 팔 (어깨 둥근 소매 + 팔꿈치 피부 관절 캡 + 전완 피부 + 소주병)
+            _armLeft = LimbPivot("ArmPivotL", _pivot, new Vector3(-0.31f, 0.34f, 0f));
+            _armRight = LimbPivot("ArmPivotR", _pivot, new Vector3(0.31f, 0.34f, 0f));
+            Part("ShoulderCapL", PrimitiveType.Sphere, _armLeft, Vector3.zero, new Vector3(0.18f, 0.18f, 0.18f), palette.Shirt);
+            Part("ShoulderCapR", PrimitiveType.Sphere, _armRight, Vector3.zero, new Vector3(0.18f, 0.18f, 0.18f), palette.Shirt);
+            Part("UpperArmL", PrimitiveType.Capsule, _armLeft, new Vector3(0f, -0.09f, 0f), new Vector3(0.165f, 0.11f, 0.165f), palette.Shirt);
+            Part("UpperArmR", PrimitiveType.Capsule, _armRight, new Vector3(0f, -0.09f, 0f), new Vector3(0.165f, 0.11f, 0.165f), palette.Shirt);
+            Part("SleeveCuffL", PrimitiveType.Cylinder, _armLeft, new Vector3(0f, -0.16f, 0f), new Vector3(0.18f, 0.025f, 0.18f), new Color(0.86f, 0.86f, 0.84f));
+            Part("SleeveCuffR", PrimitiveType.Cylinder, _armRight, new Vector3(0f, -0.16f, 0f), new Vector3(0.18f, 0.025f, 0.18f), new Color(0.86f, 0.86f, 0.84f));
 
             _elbowLeft = LimbPivot("ElbowL", _armLeft, new Vector3(0f, -0.18f, 0f));
             _elbowRight = LimbPivot("ElbowR", _armRight, new Vector3(0f, -0.18f, 0f));
-            Part("ForeArmL", PrimitiveType.Capsule, _elbowLeft, new Vector3(0f, -0.08f, 0f), new Vector3(0.13f, 0.09f, 0.13f), palette.Shirt);
-            Part("ForeArmR", PrimitiveType.Capsule, _elbowRight, new Vector3(0f, -0.08f, 0f), new Vector3(0.13f, 0.09f, 0.13f), palette.Shirt);
+            Part("ElbowCapL", PrimitiveType.Sphere, _elbowLeft, Vector3.zero, new Vector3(0.135f, 0.135f, 0.135f), palette.Skin);
+            Part("ElbowCapR", PrimitiveType.Sphere, _elbowRight, Vector3.zero, new Vector3(0.135f, 0.135f, 0.135f), palette.Skin);
+            Part("ForeArmL", PrimitiveType.Capsule, _elbowLeft, new Vector3(0f, -0.08f, 0f), new Vector3(0.135f, 0.10f, 0.135f), palette.Skin);
+            Part("ForeArmR", PrimitiveType.Capsule, _elbowRight, new Vector3(0f, -0.08f, 0f), new Vector3(0.135f, 0.10f, 0.135f), palette.Skin);
             Part("HandL", PrimitiveType.Sphere, _elbowLeft, new Vector3(0f, -0.17f, 0f), new Vector3(0.16f, 0.16f, 0.16f), palette.Skin);
             Part("HandR", PrimitiveType.Sphere, _elbowRight, new Vector3(0f, -0.17f, 0f), new Vector3(0.16f, 0.16f, 0.16f), palette.Skin);
 
