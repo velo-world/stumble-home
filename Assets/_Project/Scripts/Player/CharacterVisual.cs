@@ -636,10 +636,10 @@ namespace Velo.StumbleHome.Player
             float stancePhase = Mathf.Abs(Mathf.Cos(_walkCycle));
             if (_activeGrounded)
             {
-                float walkStepDip = (stancePhase - 0.5f) * 0.08f * loco;
-                float targetPelvisY = groundY + 0.47f - walkStepDip;
+                float walkStepDip = (stancePhase - 0.5f) * 0.05f * loco;
+                float targetPelvisY = groundY + 0.53f - walkStepDip;
                 float heightError = targetPelvisY - _pelvisBody.position.y;
-                float hoverForce = Mathf.Clamp(heightError * 175f * _activeStrength - _pelvisBody.linearVelocity.y * 20f, -35f, 75f);
+                float hoverForce = Mathf.Clamp(heightError * 190f * _activeStrength - _pelvisBody.linearVelocity.y * 20f, -35f, 80f);
                 _pelvisBody.AddForce(Vector3.up * hoverForce, ForceMode.Acceleration);
             }
 
@@ -651,10 +651,10 @@ namespace Velo.StumbleHome.Player
             float stepWeightShift = Mathf.Cos(_walkCycle) * 0.14f * loco;
             Vector3 targetUp = (Vector3.up
                 + leanSide * (_smoothedBalance * 0.24f + nSide * swayAmount + stepWeightShift)
-                + _desiredFacing * (nFront * swayAmount * 0.5f - 0.04f * loco - KickBlend * 0.25f)).normalized;
+                + _desiredFacing * (nFront * swayAmount * 0.4f - 0.14f * loco - KickBlend * 0.25f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
-            _pelvisBody.AddTorque(uprightAxis * (260f * _activeStrength) - _pelvisBody.angularVelocity * 18f, ForceMode.Acceleration);
+            _pelvisBody.AddTorque(uprightAxis * (340f * _activeStrength) - _pelvisBody.angularVelocity * 20f, ForceMode.Acceleration);
 
             Vector3 currentFwd = Vector3.ProjectOnPlane(_pelvisBody.transform.forward, Vector3.up);
             if (currentFwd.sqrMagnitude > 0.001f)
