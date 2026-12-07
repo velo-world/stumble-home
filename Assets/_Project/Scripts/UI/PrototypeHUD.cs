@@ -133,9 +133,9 @@ namespace Velo.StumbleHome.UI
             {
                 "WASD  move/steer  SPACE balance (hold)",
                 "SHIFT sprint      E   grab pole",
-                "LMB   punch       Q   throw up",
-                "1  drink         2   sober pill",
-                "ESC   free cursor"
+                "LMB   punch       F/RMB kick",
+                "Q     throw up    ESC free cursor",
+                "1  drink          2   sober pill"
             };
 
             Rect panel = new Rect(16f, height - 16f - (lines.Length * 19f + 14f), 330f, lines.Length * 19f + 14f);

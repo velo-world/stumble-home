@@ -82,6 +82,16 @@ namespace Velo.StumbleHome.Player
         [SerializeField, Range(0f, 1f)] private float punchSelfFallChanceAtMaxDrunk = 0.65f;
         [SerializeField] private LayerMask punchMask = ~0;
 
+        [Header("발로 까기")]
+        [SerializeField, Min(0f)] private float kickCooldown = 3.5f;
+        [SerializeField, Min(0f)] private float kickRange = 1.65f;
+        [SerializeField, Min(0f)] private float kickRadius = 0.6f;
+        [SerializeField, Min(0f)] private float kickForce = 13f;
+        [SerializeField, Min(0f)] private float kickAmount = 16f;
+        [SerializeField, Min(0.05f)] private float kickAnimDuration = 0.35f;
+        [SerializeField, Range(0f, 1f)] private float kickSelfFallChance = 0.18f;
+        [SerializeField, Range(0f, 1f)] private float kickSelfFallChanceAtMaxDrunk = 0.55f;
+
         [Header("잡기")]
         [SerializeField, Min(0f)] private float grabRange = 1.6f;
         [SerializeField] private LayerMask grabMask = ~0;
@@ -126,9 +136,13 @@ namespace Velo.StumbleHome.Player
         private Vector3 _horizontalVelocity;
         private float _verticalVelocity;
         private float _punchCooldownRemaining;
+        private float _kickCooldownRemaining;
+        private float _kickTimer;
+        private bool _kickActive;
         private float _spinTimer;
         private bool _spinActive;
         private float _pendingSelfFall;
+        private string _pendingSelfFallReason = "Punch recoil - went spinning";
         private float _stunRemaining;
         private Transform _grabAnchor;
         private Vector3 _spawnPoint;
@@ -221,6 +235,17 @@ namespace Velo.StumbleHome.Player
         private void TickTimers(float dt)
         {
             if (_punchCooldownRemaining > 0f) _punchCooldownRemaining = Mathf.Max(0f, _punchCooldownRemaining - dt);
+            if (_kickCooldownRemaining > 0f) _kickCooldownRemaining = Mathf.Max(0f, _kickCooldownRemaining - dt);
+
+            if (_kickActive)
+            {
+                _kickTimer -= dt;
+                if (_kickTimer <= 0f)
+                {
+                    _kickTimer = 0f;
+                    _kickActive = false;
+                }
+            }
 
             if (_spinActive)
             {
@@ -235,7 +260,7 @@ namespace Velo.StumbleHome.Player
             if (_pendingSelfFall > 0f)
             {
                 _pendingSelfFall -= dt;
-                if (_pendingSelfFall <= 0f) KnockDown("Punch recoil - went spinning");
+                if (_pendingSelfFall <= 0f) KnockDown(_pendingSelfFallReason);
             }
         }
 
@@ -336,6 +361,7 @@ namespace Velo.StumbleHome.Player
             }
 
             if (!vulnerable && StumbleInput.PunchPressed) TryPunch();
+            if (!vulnerable && StumbleInput.KickPressed) TryKick();
             if (!vulnerable && StumbleInput.ThrowUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
 
             ApplyGravityAndMove(dt);
@@ -501,7 +527,62 @@ namespace Velo.StumbleHome.Player
 
             // 원심력 반작용 — 때린 본인도 360도 돌며 넘어질 수 있다.
             float selfFallChance = Mathf.Lerp(punchSelfFallChance, punchSelfFallChanceAtMaxDrunk, SwayScale);
-            if (UnityEngine.Random.value < selfFallChance) _pendingSelfFall = punchSpinDuration * 0.7f;
+            if (UnityEngine.Random.value < selfFallChance)
+            {
+                _pendingSelfFallReason = "Punch recoil - went spinning";
+                _pendingSelfFall = punchSpinDuration * 0.7f;
+            }
+        }
+
+        private void TryKick()
+        {
+            if (_kickCooldownRemaining > 0f) return;
+
+            _kickCooldownRemaining = kickCooldown;
+            _kickTimer = kickAnimDuration;
+            _kickActive = true;
+
+            Vector3 hip = transform.position + Vector3.up * 0.6f;
+            Vector3 center = hip + transform.forward * (kickRange * 0.55f);
+            Collider[] hits = Physics.OverlapSphere(center, kickRadius + kickRange * 0.35f, punchMask, QueryTriggerInteraction.Ignore);
+
+            bool hitSomething = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider hit = hits[i];
+                if (hit.transform.IsChildOf(transform)) continue;
+
+                Vector3 hitPoint = hit.ClosestPoint(center);
+                Vector3 direction = hitPoint - hip;
+                if (direction.sqrMagnitude < 0.0001f) direction = transform.forward;
+                direction.y = Mathf.Max(direction.y, 0.35f);
+                Vector3 impulse = direction.normalized * kickForce;
+
+                IPunchable punchable = hit.GetComponentInParent<IPunchable>();
+                if (punchable != null && !ReferenceEquals(punchable, this))
+                {
+                    punchable.ReceivePunch(impulse, hitPoint, gameObject, kickAmount);
+                    hitSomething = true;
+                    continue;
+                }
+
+                Rigidbody body = hit.attachedRigidbody;
+                if (body != null && !body.isKinematic)
+                {
+                    body.AddForceAtPosition(impulse, hitPoint, ForceMode.Impulse);
+                    hitSomething = true;
+                }
+            }
+
+            Punched?.Invoke(hitSomething);
+
+            // 취한 상태에서 발차기하다 헛발질·미끄러짐
+            float selfFallChance = Mathf.Lerp(kickSelfFallChance, kickSelfFallChanceAtMaxDrunk, SwayScale);
+            if (UnityEngine.Random.value < selfFallChance)
+            {
+                _pendingSelfFallReason = "Kicked too hard - slipped";
+                _pendingSelfFall = kickAnimDuration * 0.75f;
+            }
         }
 
         private void UpdateGrab(bool wantsGrab)
@@ -562,6 +643,7 @@ namespace Velo.StumbleHome.Player
             visual.FallBlend = fallBlend;
             visual.Locomotion = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier);
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
+            visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
             visual.IdleUrgency = _state == MotionState.Walking && _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;
             visual.Stun = _state == MotionState.Stunned;
             visual.ThrowUp = drunkMeter != null && drunkMeter.IsVulnerable;

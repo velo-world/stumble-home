@@ -137,6 +137,25 @@ namespace Velo.StumbleHome.Core
             }
         }
 
+        /// <summary>F 또는 우클릭 발로 까기.</summary>
+        public static bool KickPressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                Keyboard keyboard = Keyboard.current;
+                Mouse mouse = Mouse.current;
+                bool key = keyboard != null && keyboard.fKey.wasPressedThisFrame;
+                bool rmb = mouse != null && mouse.rightButton.wasPressedThisFrame;
+                return key || rmb;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKeyDown(KeyCode.F) || Input.GetMouseButtonDown(1);
+#else
+                return false;
+#endif
+            }
+        }
+
         /// <summary>Q 토하기.</summary>
         public static bool ThrowUpPressed
         {

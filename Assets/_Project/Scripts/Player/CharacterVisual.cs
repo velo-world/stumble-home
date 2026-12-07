@@ -58,6 +58,9 @@ namespace Velo.StumbleHome.Player
         /// <summary>펀치 반작용 회전각(도).</summary>
         public float SpinAngle { get; set; }
 
+        /// <summary>0~1 발로 까기 동작 블렌드.</summary>
+        public float KickBlend { get; set; }
+
         /// <summary>0~1 가만히 서 있어서 넘어지기 직전까지의 위태로운 정도.</summary>
         public float IdleUrgency { get; set; }
 
@@ -307,20 +310,21 @@ namespace Velo.StumbleHome.Player
             float tilt = _smoothedBalance * 26f + idleSideSway * (1f - _smoothedFall);
             if (Stun) tilt += Mathf.Sin(_time * 48f) * 6f;
 
-            float fallPitch = _smoothedFall * 82f + idleFrontSway;
+            float fallPitch = _smoothedFall * 82f + idleFrontSway - KickBlend * 18f;
             _pivot.localRotation = Quaternion.Slerp(
                 _pivot.localRotation,
                 Quaternion.Euler(fallPitch, SpinAngle, tilt),
                 1f - Mathf.Exp(-14f * dt));
 
-            // 걷기 사이클 + 서 있을 때 중심 잡으려는 불규칙한 잔발·팔 휘저음
+            // 걷기 사이클 + 서 있을 때 중심 잡으려는 불규칙한 잔발·팔 휘저음 + 발차기
             float swing = Mathf.Sin(_walkCycle) * 34f * Mathf.Clamp01(Locomotion);
             float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 18f * (0.25f + urgency);
             float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (14f + urgency * 32f) * standing;
             float panicLift = (Mathf.Abs(_smoothedBalance) * 22f + urgency * 32f) * (1f - _smoothedFall);
+            float kickAngle = KickBlend * -82f;
 
-            _legLeft.localRotation = Quaternion.Euler(swing + shuffle, 0f, 3f + urgency * 5f);
-            _legRight.localRotation = Quaternion.Euler(-swing - shuffle, 0f, -3f - urgency * 5f);
+            _legLeft.localRotation = Quaternion.Euler(swing + shuffle + KickBlend * 18f, 0f, 3f + urgency * 5f);
+            _legRight.localRotation = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), 0f, -3f - urgency * 5f);
             _armLeft.localRotation = Quaternion.Euler(-swing * 0.8f + armFlail, 0f, 18f + _smoothedBalance * 22f + panicLift);
             _armRight.localRotation = Quaternion.Euler(swing * 0.8f - armFlail, 0f, -18f + _smoothedBalance * 22f - panicLift);
 
