@@ -631,29 +631,29 @@ namespace Velo.StumbleHome.Player
             if (_activeGrounded)
             {
                 float walkStepBob = Mathf.Abs(Mathf.Sin(_walkCycle)) * 0.06f * loco;
-                float targetPelvisY = groundY + 0.48f + walkStepBob;
+                float targetPelvisY = groundY + 0.54f + walkStepBob;
                 float heightError = targetPelvisY - _pelvisBody.position.y;
-                float hoverForce = Mathf.Clamp(heightError * 115f * _activeStrength - _pelvisBody.linearVelocity.y * 16f, -30f, 55f);
+                float hoverForce = Mathf.Clamp(heightError * 180f * _activeStrength - _pelvisBody.linearVelocity.y * 20f, -35f, 75f);
                 _pelvisBody.AddForce(Vector3.up * hoverForce, ForceMode.Acceleration);
             }
 
             Vector3 leanSide = Vector3.Cross(Vector3.up, _desiredFacing).normalized;
             float nSide = Mathf.PerlinNoise(_time * 1.9f + _wobbleSeed, 0.31f) * 2f - 1f;
             float nFront = Mathf.PerlinNoise(0.73f, _time * 1.7f + _wobbleSeed) * 2f - 1f;
-            float swayAmount = (0.14f + urgency * 0.22f) * (1f - loco * 0.35f);
+            float swayAmount = (0.10f + urgency * 0.18f) * (1f - loco * 0.45f);
             Vector3 targetUp = (Vector3.up
-                + leanSide * (_smoothedBalance * 0.32f + nSide * swayAmount)
-                + _desiredFacing * (nFront * swayAmount * 0.7f - KickBlend * 0.25f)).normalized;
+                + leanSide * (_smoothedBalance * 0.24f + nSide * swayAmount)
+                + _desiredFacing * (nFront * swayAmount * 0.5f - 0.06f * loco - KickBlend * 0.25f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
-            _pelvisBody.AddTorque(uprightAxis * (75f * _activeStrength) - _pelvisBody.angularVelocity * 7.5f, ForceMode.Acceleration);
+            _pelvisBody.AddTorque(uprightAxis * (260f * _activeStrength) - _pelvisBody.angularVelocity * 18f, ForceMode.Acceleration);
 
             Vector3 currentFwd = Vector3.ProjectOnPlane(_pelvisBody.transform.forward, Vector3.up);
             if (currentFwd.sqrMagnitude > 0.001f)
             {
-                float walkTwist = Mathf.Sin(_walkCycle) * 14f * loco;
+                float walkTwist = Mathf.Sin(_walkCycle) * 12f * loco;
                 float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist;
-                _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 38f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
+                _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 95f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
 
             // 5) 수평 이동 힘
