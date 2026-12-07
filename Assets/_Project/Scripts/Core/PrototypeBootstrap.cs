@@ -55,9 +55,18 @@ namespace Velo.StumbleHome.Core
             GameObject player = CreatePlayer();
             CreateCamera(player.transform);
             CreateDummies();
+            CreateTestStageObstacles();
             CreateHud(player);
 
-            Debug.Log("[STUMBLE HOME] Phase 1 프로토타입 준비 완료. W/S 이동, A/D 카운터 스티어링, Space 중심, E 잡기, 좌클릭 때리기, 1 술 / 2 숙취해소제.", this);
+            Debug.Log("[STUMBLE HOME] Phase 1 테스트 스테이지 준비 완료. 배달 오토바이와 길고양이를 피해 집 현관문까지 귀가하세요!", this);
+        }
+
+        private void CreateTestStageObstacles()
+        {
+            AlleyScooter.SpawnVisual(_world, new Vector3(3.4f, 0f, 76f), 76f, -8f, 11.5f);
+            AlleyScooter.SpawnVisual(_world, new Vector3(-3.2f, 0f, -8f), -8f, 76f, 10.2f);
+            AlleyCat.SpawnVisual(_world, new Vector3(-5.2f, 0f, 20f), new Color(0.92f, 0.54f, 0.18f));
+            AlleyCat.SpawnVisual(_world, new Vector3(5.0f, 0f, 44f), new Color(0.18f, 0.18f, 0.22f));
         }
 
         private static void ConfigureEnvironment()
