@@ -115,7 +115,9 @@ namespace Velo.StumbleHome.Player
         public bool IsRoundOver => _state == MotionState.RoundOver;
         public DrunkMeter Meter => drunkMeter;
         public GameTimer Timer => gameTimer;
-        public Transform CameraFocusTarget => visual != null && visual.IsRagdollActive && visual.RagdollPivot != null ? visual.RagdollPivot : transform;
+        public Transform CameraFocusTarget => visual != null && (visual.IsActiveRagdollMode || visual.IsRagdollActive) && visual.RagdollPivot != null ? visual.RagdollPivot : transform;
+        public Vector3 BodyPosition => visual != null && visual.IsActiveRagdollMode ? visual.RagdollWorldPosition : transform.position;
+        public Vector3 BodyForward => visual != null && visual.IsActiveRagdollMode ? visual.RagdollForward : transform.forward;
 
         /// <summary>-1(왼쪽) ~ 1(오른쪽) 중심 쏠림.</summary>
         public float Balance => _balance;
@@ -157,8 +159,11 @@ namespace Velo.StumbleHome.Player
         private void Awake()
         {
             _controller = GetComponent<CharacterController>();
-            _standHeight = _controller.height;
-            _standCenter = _controller.center;
+            if (_controller != null)
+            {
+                _standHeight = _controller.height;
+                _standCenter = _controller.center;
+            }
 
             if (drunkMeter == null) drunkMeter = GetComponent<DrunkMeter>();
             if (visual == null) visual = GetComponentInChildren<CharacterVisual>();
@@ -170,6 +175,12 @@ namespace Velo.StumbleHome.Player
             {
                 _spawnPoint = transform.position;
                 _spawnCaptured = true;
+            }
+
+            if (visual != null)
+            {
+                if (_controller != null) _controller.enabled = false;
+                visual.EnableActiveRagdollMode();
             }
 
             _idleTimer = -startGraceSeconds;
@@ -353,19 +364,24 @@ namespace Velo.StumbleHome.Player
                 }
             }
 
-            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, targetVelocity, 1f - Mathf.Exp(-acceleration * dt));
-
-            Vector3 face = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z);
-            if (face.sqrMagnitude > 0.02f)
+            if (visual != null && visual.IsActiveRagdollMode)
             {
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face.normalized, Vector3.up), turnSpeed * dt);
+                visual.SetActiveControl(targetVelocity, face.sqrMagnitude > 0.02f ? face.normalized : BodyForward, Mathf.Lerp(1f, 0.62f, SwayScale * 0.5f), acceleration * 2.2f);
+                _horizontalVelocity = visual.RagdollVelocity;
+            }
+            else
+            {
+                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, targetVelocity, 1f - Mathf.Exp(-acceleration * dt));
+                if (face.sqrMagnitude > 0.02f)
+                {
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face.normalized, Vector3.up), turnSpeed * dt);
+                }
+                ApplyGravityAndMove(dt);
             }
 
             if (!vulnerable && StumbleInput.PunchPressed) TryPunch();
             if (!vulnerable && StumbleInput.KickPressed) TryKick();
             if (!vulnerable && StumbleInput.ThrowUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
-
-            ApplyGravityAndMove(dt);
         }
 
         private void TickFalling(float dt)
@@ -378,7 +394,11 @@ namespace Velo.StumbleHome.Player
             GetCameraBasis(out Vector3 forward, out Vector3 right);
             Vector3 crawlDir = forward * crawlInput.y + right * crawlInput.x;
 
-            if (visual != null && visual.IsRagdollActive)
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.SetActiveControl(crawlDir * (walkSpeed * crawlSpeedFactor), BodyForward, 0f, 4f);
+            }
+            else if (visual != null && visual.IsRagdollActive)
             {
                 visual.CrawlPush(crawlDir * (walkSpeed * crawlSpeedFactor * 12f));
             }
@@ -394,6 +414,13 @@ namespace Velo.StumbleHome.Player
 
         private void BeginGetUp()
         {
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                _state = MotionState.GettingUp;
+                _stateTimer = 0f;
+                return;
+            }
+
             if (visual != null && visual.IsRagdollActive)
             {
                 visual.DisableRagdoll(out Vector3 landedPos);
@@ -411,7 +438,7 @@ namespace Velo.StumbleHome.Player
                 _verticalVelocity = 0f;
             }
 
-            _controller.enabled = true;
+            if (_controller != null) _controller.enabled = true;
             _state = MotionState.GettingUp;
             _stateTimer = 0f;
         }
@@ -421,11 +448,21 @@ namespace Velo.StumbleHome.Player
             _stateTimer += dt;
             float t = Mathf.Clamp01(_stateTimer / Mathf.Max(0.01f, getUpDuration));
 
-            _controller.height = Mathf.Lerp(_standHeight * 0.45f, _standHeight, t);
-            _controller.center = new Vector3(_standCenter.x, _controller.height * 0.5f, _standCenter.z);
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.SetActiveControl(Vector3.zero, BodyForward, Mathf.SmoothStep(0.15f, 1f, t), 4f);
+            }
+            else
+            {
+                if (_controller != null)
+                {
+                    _controller.height = Mathf.Lerp(_standHeight * 0.45f, _standHeight, t);
+                    _controller.center = new Vector3(_standCenter.x, _controller.height * 0.5f, _standCenter.z);
+                }
 
-            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-5f * dt));
-            ApplyGravityAndMove(dt);
+                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-5f * dt));
+                ApplyGravityAndMove(dt);
+            }
 
             if (t >= 1f)
             {
@@ -440,8 +477,15 @@ namespace Velo.StumbleHome.Player
         private void TickStunned(float dt)
         {
             _stunRemaining -= dt;
-            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-8f * dt));
-            ApplyGravityAndMove(dt);
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.SetActiveControl(Vector3.zero, BodyForward, 0.25f, 6f);
+            }
+            else
+            {
+                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-8f * dt));
+                ApplyGravityAndMove(dt);
+            }
 
             if (_stunRemaining <= 0f)
             {
@@ -452,6 +496,7 @@ namespace Velo.StumbleHome.Player
 
         private void ApplyGravityAndMove(float dt)
         {
+            if (_controller == null || !_controller.enabled) return;
             if (_controller.isGrounded && _verticalVelocity < 0f) _verticalVelocity = -2f;
             _verticalVelocity += gravity * dt;
             _controller.Move((_horizontalVelocity + Vector3.up * _verticalVelocity) * dt);
@@ -465,7 +510,7 @@ namespace Velo.StumbleHome.Player
             Vector3 fallVelocity = _horizontalVelocity + Vector3.up * Mathf.Max(0f, _verticalVelocity);
             Vector3 tumbleTorque = hitImpulse.HasValue
                 ? Vector3.Cross(Vector3.up, hitImpulse.Value) * 0.45f
-                : transform.forward * (-_balance * 4.5f) + transform.right * 3.2f;
+                : BodyForward * (-_balance * 4.5f) + Vector3.Cross(Vector3.up, BodyForward) * 3.2f;
 
             _state = MotionState.Falling;
             _stateTimer = 0f;
@@ -475,12 +520,14 @@ namespace Velo.StumbleHome.Player
             _grabAnchor = null;
             _horizontalVelocity *= 0.2f;
 
-            _controller.height = _standHeight * 0.45f;
-            _controller.center = new Vector3(_standCenter.x, _controller.height * 0.5f, _standCenter.z);
-
-            if (visual != null)
+            if (visual != null && visual.IsActiveRagdollMode)
             {
-                _controller.enabled = false;
+                visual.SetActiveControl(Vector3.zero, BodyForward, 0f, 2f);
+                visual.AddPelvisTorque(tumbleTorque);
+            }
+            else if (visual != null)
+            {
+                if (_controller != null) _controller.enabled = false;
                 visual.EnableRagdoll(fallVelocity, tumbleTorque);
             }
 
@@ -530,8 +577,8 @@ namespace Velo.StumbleHome.Player
             _spinTimer = punchSpinDuration;
             _spinActive = true;
 
-            Vector3 chest = transform.position + Vector3.up * 1.0f;
-            Vector3 center = chest + transform.forward * (punchRange * 0.5f);
+            Vector3 chest = BodyPosition + Vector3.up * 0.55f;
+            Vector3 center = chest + BodyForward * (punchRange * 0.5f);
             Collider[] hits = Physics.OverlapSphere(center, punchRadius + punchRange * 0.35f, punchMask, QueryTriggerInteraction.Ignore);
 
             bool hitSomething = false;
@@ -581,8 +628,8 @@ namespace Velo.StumbleHome.Player
             _kickTimer = kickAnimDuration;
             _kickActive = true;
 
-            Vector3 hip = transform.position + Vector3.up * 0.6f;
-            Vector3 center = hip + transform.forward * (kickRange * 0.55f);
+            Vector3 hip = BodyPosition + Vector3.up * 0.15f;
+            Vector3 center = hip + BodyForward * (kickRange * 0.55f);
             Collider[] hits = Physics.OverlapSphere(center, kickRadius + kickRange * 0.35f, punchMask, QueryTriggerInteraction.Ignore);
 
             bool hitSomething = false;
@@ -634,8 +681,8 @@ namespace Velo.StumbleHome.Player
 
             if (_grabAnchor != null) return;
 
-            Vector3 origin = transform.position + Vector3.up * 1.0f + transform.forward * 0.2f;
-            if (!Physics.SphereCast(origin, 0.3f, transform.forward, out RaycastHit hit, grabRange, grabMask, QueryTriggerInteraction.Ignore)) return;
+            Vector3 origin = BodyPosition + Vector3.up * 0.55f + BodyForward * 0.2f;
+            if (!Physics.SphereCast(origin, 0.3f, BodyForward, out RaycastHit hit, grabRange, grabMask, QueryTriggerInteraction.Ignore)) return;
             if (hit.collider.transform.IsChildOf(transform)) return;
 
             IGrabbable grabbable = hit.collider.GetComponentInParent<IGrabbable>();
@@ -691,12 +738,19 @@ namespace Velo.StumbleHome.Player
 
         private void RespawnIfOutOfBounds()
         {
-            if (transform.position.y > -8f) return;
+            if (BodyPosition.y > -8f) return;
 
-            _controller.enabled = false;
-            transform.position = _spawnPoint + Vector3.up * 0.2f;
-            transform.rotation = Quaternion.identity;
-            _controller.enabled = true;
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.TeleportRagdoll(_spawnPoint + Vector3.up * 0.6f);
+            }
+            else if (_controller != null)
+            {
+                _controller.enabled = false;
+                transform.position = _spawnPoint + Vector3.up * 0.2f;
+                transform.rotation = Quaternion.identity;
+                _controller.enabled = true;
+            }
             _horizontalVelocity = Vector3.zero;
             _verticalVelocity = 0f;
             _state = MotionState.Walking;

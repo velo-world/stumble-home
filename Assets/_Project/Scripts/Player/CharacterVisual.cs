@@ -85,13 +85,35 @@ namespace Velo.StumbleHome.Player
         private Vector3 _headHome;
 
         private bool _ragdollActive;
+        private bool _activeRagdollMode;
         private readonly List<Rigidbody> _ragdollBodies = new List<Rigidbody>();
         private readonly List<Collider> _ragdollColliders = new List<Collider>();
+        private readonly List<ConfigurableJoint> _limbJoints = new List<ConfigurableJoint>();
+        private readonly List<float> _limbBaseSprings = new List<float>();
         private Rigidbody _pelvisBody;
+        private ConfigurableJoint _headJoint;
+        private ConfigurableJoint _armLJoint;
+        private ConfigurableJoint _armRJoint;
+        private ConfigurableJoint _elbowLJoint;
+        private ConfigurableJoint _elbowRJoint;
+        private ConfigurableJoint _legLJoint;
+        private ConfigurableJoint _legRJoint;
+        private ConfigurableJoint _kneeLJoint;
+        private ConfigurableJoint _kneeRJoint;
+
+        private Vector3 _desiredVelocity;
+        private Vector3 _desiredFacing = Vector3.forward;
+        private float _activeStrength = 1f;
+        private float _activeMoveAccel = 16f;
+        private bool _activeGrounded;
 
         public bool IsRagdollActive => _ragdollActive;
+        public bool IsActiveRagdollMode => _activeRagdollMode;
         public Transform RagdollPivot => _pivot;
         public Vector3 RagdollWorldPosition => _pivot != null ? _pivot.position : transform.position;
+        public Vector3 RagdollForward => _pivot != null ? Vector3.ProjectOnPlane(_pivot.forward, Vector3.up).normalized : transform.forward;
+        public Vector3 RagdollVelocity => _pelvisBody != null ? _pelvisBody.linearVelocity : Vector3.zero;
+        public bool IsGrounded => _activeGrounded;
         private float _time;
         private float _wobbleSeed;
         private float _smoothedBalance;
@@ -200,29 +222,37 @@ namespace Velo.StumbleHome.Player
 
         private void BuildRagdoll()
         {
-            _pelvisBody = AddRagdollCapsule(_pivot.gameObject, new Vector3(0f, 0.14f, 0f), 0.23f, 0.56f, 1, 18f);
-            Rigidbody headRb = AddRagdollSphere(_head.gameObject, Vector3.zero, 0.30f, 6f);
-            AttachJoint(_head.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 30f, 25f);
+            PhysicsMaterial zeroFriction = new PhysicsMaterial("ActiveRagdollLimb")
+            {
+                dynamicFriction = 0f,
+                staticFriction = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum,
+                bounciness = 0.05f
+            };
 
-            Rigidbody armLRb = AddRagdollCapsule(_armLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 3f);
-            AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 75f, 55f);
-            AddRagdollCapsule(_elbowLeft.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 2f);
-            AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f);
+            _pelvisBody = AddRagdollCapsule(_pivot.gameObject, new Vector3(0f, 0.14f, 0f), 0.23f, 0.56f, 1, 18f, zeroFriction);
+            Rigidbody headRb = AddRagdollSphere(_head.gameObject, Vector3.zero, 0.30f, 5f, zeroFriction);
+            _headJoint = AttachJoint(_head.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 30f, 25f, 260f, 22f);
 
-            Rigidbody armRRb = AddRagdollCapsule(_armRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 3f);
-            AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 75f, 55f);
-            AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 2f);
-            AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f);
+            Rigidbody armLRb = AddRagdollCapsule(_armLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
+            _armLJoint = AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 80f, 60f, 180f, 16f);
+            AddRagdollCapsule(_elbowLeft.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
+            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 140f, 12f);
 
-            Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 5f);
-            AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 65f, 40f);
-            AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.5f);
-            AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f);
+            Rigidbody armRRb = AddRagdollCapsule(_armRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
+            _armRJoint = AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.forward, Vector3.right, -40f, 40f, 80f, 60f, 180f, 16f);
+            AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
+            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -15f, 15f, 95f, 20f, 140f, 12f);
 
-            Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 5f);
-            AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 65f, 40f);
-            AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.5f);
-            AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f);
+            Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
+            _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 70f, 45f, 280f, 22f);
+            AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
+            _kneeLJoint = AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f, 240f, 18f);
+
+            Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
+            _legRJoint = AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -25f, 25f, 70f, 45f, 280f, 22f);
+            AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
+            _kneeRJoint = AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -10f, 10f, 95f, 15f, 240f, 18f);
 
             // 자기 신체 부위끼리 겹쳐서 튀지 않도록 내부 충돌 전부 무시
             for (int i = 0; i < _ragdollColliders.Count; i++)
@@ -236,22 +266,24 @@ namespace Velo.StumbleHome.Player
             SetRagdollState(false);
         }
 
-        private Rigidbody AddRagdollCapsule(GameObject host, Vector3 center, float radius, float height, int direction, float mass)
+        private Rigidbody AddRagdollCapsule(GameObject host, Vector3 center, float radius, float height, int direction, float mass, PhysicsMaterial mat)
         {
             CapsuleCollider col = host.AddComponent<CapsuleCollider>();
             col.center = center;
             col.radius = radius;
             col.height = height;
             col.direction = direction;
+            col.sharedMaterial = mat;
             _ragdollColliders.Add(col);
             return AddRagdollBody(host, mass);
         }
 
-        private Rigidbody AddRagdollSphere(GameObject host, Vector3 center, float radius, float mass)
+        private Rigidbody AddRagdollSphere(GameObject host, Vector3 center, float radius, float mass, PhysicsMaterial mat)
         {
             SphereCollider col = host.AddComponent<SphereCollider>();
             col.center = center;
             col.radius = radius;
+            col.sharedMaterial = mat;
             _ragdollColliders.Add(col);
             return AddRagdollBody(host, mass);
         }
@@ -268,18 +300,76 @@ namespace Velo.StumbleHome.Player
             return rb;
         }
 
-        private static void AttachJoint(GameObject host, Rigidbody connectedBody, Vector3 axis, Vector3 swingAxis, float lowTwist, float highTwist, float swing1, float swing2)
+        private ConfigurableJoint AttachJoint(GameObject host, Rigidbody connectedBody, Vector3 axis, Vector3 swingAxis, float lowTwist, float highTwist, float swing1, float swing2, float spring, float damper)
         {
-            CharacterJoint joint = host.AddComponent<CharacterJoint>();
+            ConfigurableJoint joint = host.AddComponent<ConfigurableJoint>();
             joint.connectedBody = connectedBody;
             joint.axis = axis;
             joint.swingAxis = swingAxis;
-            joint.lowTwistLimit = new SoftJointLimit { limit = lowTwist };
-            joint.highTwistLimit = new SoftJointLimit { limit = highTwist };
-            joint.swing1Limit = new SoftJointLimit { limit = swing1 };
-            joint.swing2Limit = new SoftJointLimit { limit = swing2 };
-            joint.enableProjection = true;
+            joint.xMotion = ConfigurableJointMotion.Locked;
+            joint.yMotion = ConfigurableJointMotion.Locked;
+            joint.zMotion = ConfigurableJointMotion.Locked;
+            joint.angularXMotion = ConfigurableJointMotion.Limited;
+            joint.angularYMotion = ConfigurableJointMotion.Limited;
+            joint.angularZMotion = ConfigurableJointMotion.Limited;
+            joint.lowAngularXLimit = new SoftJointLimit { limit = lowTwist };
+            joint.highAngularXLimit = new SoftJointLimit { limit = highTwist };
+            joint.angularYLimit = new SoftJointLimit { limit = swing1 };
+            joint.angularZLimit = new SoftJointLimit { limit = swing2 };
+            joint.rotationDriveMode = RotationDriveMode.Slerp;
+            joint.slerpDrive = new JointDrive
+            {
+                positionSpring = spring,
+                positionDamper = damper,
+                maximumForce = float.MaxValue
+            };
+            joint.projectionMode = JointProjectionMode.PositionAndRotation;
+            joint.projectionDistance = 0.05f;
+            joint.projectionAngle = 10f;
             joint.enableCollision = false;
+
+            _limbJoints.Add(joint);
+            _limbBaseSprings.Add(spring);
+            return joint;
+        }
+
+        public void EnableActiveRagdollMode()
+        {
+            if (_activeRagdollMode) return;
+            _activeRagdollMode = true;
+            SetRagdollState(true);
+        }
+
+        public void SetActiveControl(Vector3 desiredVelocity, Vector3 desiredFacing, float strength, float moveAccel)
+        {
+            _desiredVelocity = desiredVelocity;
+            if (desiredFacing.sqrMagnitude > 0.001f) _desiredFacing = desiredFacing.normalized;
+            _activeStrength = Mathf.Clamp01(strength);
+            _activeMoveAccel = moveAccel;
+        }
+
+        public void AddPelvisImpulse(Vector3 impulse)
+        {
+            if (_pelvisBody == null) return;
+            _pelvisBody.AddForce(impulse, ForceMode.Impulse);
+        }
+
+        public void AddPelvisTorque(Vector3 torque)
+        {
+            if (_pelvisBody == null) return;
+            _pelvisBody.AddTorque(torque, ForceMode.VelocityChange);
+        }
+
+        public void TeleportRagdoll(Vector3 worldPosition)
+        {
+            if (_pelvisBody == null) return;
+            Vector3 delta = worldPosition - _pelvisBody.position;
+            for (int i = 0; i < _ragdollBodies.Count; i++)
+            {
+                _ragdollBodies[i].position += delta;
+                _ragdollBodies[i].linearVelocity = Vector3.zero;
+                _ragdollBodies[i].angularVelocity = Vector3.zero;
+            }
         }
 
         private void SetRagdollState(bool active)
@@ -456,9 +546,123 @@ namespace Velo.StumbleHome.Player
             return part;
         }
 
+        private void FixedUpdate()
+        {
+            if (!_activeRagdollMode || _pelvisBody == null) return;
+
+            float dt = Time.fixedDeltaTime;
+            _time += dt;
+            _smoothedBalance = Mathf.Lerp(_smoothedBalance, Mathf.Clamp(Balance, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
+
+            float loco = Mathf.Clamp01(Locomotion);
+            _walkCycle += loco * dt * 8.5f;
+
+            // 1) 관절 스프링 강도 조절 — 취하거나 넘어질수록 흐느적거린다.
+            float jointScale = _activeStrength <= 0.01f ? 0.03f : Mathf.Lerp(0.35f, 1f, _activeStrength);
+            for (int i = 0; i < _limbJoints.Count; i++)
+            {
+                JointDrive drive = _limbJoints[i].slerpDrive;
+                drive.positionSpring = _limbBaseSprings[i] * jointScale;
+                _limbJoints[i].slerpDrive = drive;
+            }
+
+            // 2) 목표 자세 계산 후 각 ConfigurableJoint에 타겟 회전 전달
+            float standing = (1f - loco) * _activeStrength;
+            float urgency = Mathf.Clamp01(IdleUrgency) * standing;
+
+            float swing = Mathf.Sin(_walkCycle) * 38f * loco;
+            float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 18f * (0.25f + urgency);
+            float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (16f + urgency * 34f) * standing;
+            float panicLift = (Mathf.Abs(_smoothedBalance) * 22f + urgency * 32f) * _activeStrength;
+            float kickAngle = KickBlend * -84f;
+
+            Quaternion targetLegL = Quaternion.Euler(swing + shuffle + KickBlend * 18f, 0f, 3f + urgency * 5f);
+            Quaternion targetLegR = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), 0f, -3f - urgency * 5f);
+            Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.8f)) * 44f * loco, 0f, 0f);
+            Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(-_walkCycle + 0.8f)) * 44f * loco, 8f, KickBlend), 0f, 0f);
+
+            float pushUpReach = IsGettingUp ? -65f : 0f;
+            Quaternion targetArmL = Quaternion.Euler(-swing * 0.8f + armFlail + pushUpReach, 0f, 18f + _smoothedBalance * 22f + panicLift);
+            Quaternion targetArmR = Quaternion.Euler(swing * 0.8f - armFlail + pushUpReach, 0f, -18f + _smoothedBalance * 22f - panicLift);
+            Quaternion targetElbowL = Quaternion.Euler(-22f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * 28f * loco, 0f, 0f);
+            Quaternion targetElbowR = Quaternion.Euler(-22f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * 28f * loco, 0f, 0f);
+
+            float headRoll = Mathf.Sin(_time * 1.9f) * (6f + urgency * 10f) + _smoothedBalance * 14f;
+            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.6f) * (5f + urgency * 8f);
+            Quaternion targetHead = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.5f) * (8f + urgency * 8f), headRoll);
+
+            _legLJoint.targetRotation = Quaternion.Inverse(targetLegL);
+            _legRJoint.targetRotation = Quaternion.Inverse(targetLegR);
+            _kneeLJoint.targetRotation = Quaternion.Inverse(targetKneeL);
+            _kneeRJoint.targetRotation = Quaternion.Inverse(targetKneeR);
+            _armLJoint.targetRotation = Quaternion.Inverse(targetArmL);
+            _armRJoint.targetRotation = Quaternion.Inverse(targetArmR);
+            _elbowLJoint.targetRotation = Quaternion.Inverse(targetElbowL);
+            _elbowRJoint.targetRotation = Quaternion.Inverse(targetElbowR);
+            _headJoint.targetRotation = Quaternion.Inverse(targetHead);
+
+            // 3) 지면 높이 측정 (자기 콜라이더 제외)
+            float groundY = _pelvisBody.position.y - 0.55f;
+            _activeGrounded = false;
+            RaycastHit[] hits = Physics.RaycastAll(_pelvisBody.position + Vector3.up * 0.25f, Vector3.down, 1.4f, ~0, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].collider == null || hits[i].collider.transform.IsChildOf(transform)) continue;
+                if (hits[i].distance < bestDist)
+                {
+                    bestDist = hits[i].distance;
+                    groundY = hits[i].point.y;
+                    _activeGrounded = true;
+                }
+            }
+
+            if (_activeStrength <= 0.01f)
+            {
+                // 넘어진 상태: 기어가기 힘만 살짝 보탠다
+                if (_desiredVelocity.sqrMagnitude > 0.01f)
+                {
+                    _pelvisBody.AddForce(_desiredVelocity * 4.5f, ForceMode.Acceleration);
+                }
+                return;
+            }
+
+            // 4) 서 있기 호버 스프링 + 수직 세우기 토크 + 시선 회전 토크
+            if (_activeGrounded)
+            {
+                float targetPelvisY = groundY + 0.50f;
+                float heightError = targetPelvisY - _pelvisBody.position.y;
+                float hoverForce = Mathf.Clamp(heightError * 115f * _activeStrength - _pelvisBody.linearVelocity.y * 16f, -30f, 55f);
+                _pelvisBody.AddForce(Vector3.up * hoverForce, ForceMode.Acceleration);
+            }
+
+            Vector3 leanSide = Vector3.Cross(Vector3.up, _desiredFacing).normalized;
+            float nSide = Mathf.PerlinNoise(_time * 1.9f + _wobbleSeed, 0.31f) * 2f - 1f;
+            float nFront = Mathf.PerlinNoise(0.73f, _time * 1.7f + _wobbleSeed) * 2f - 1f;
+            float swayAmount = (0.14f + urgency * 0.22f) * (1f - loco * 0.35f);
+            Vector3 targetUp = (Vector3.up
+                + leanSide * (_smoothedBalance * 0.32f + nSide * swayAmount)
+                + _desiredFacing * (nFront * swayAmount * 0.7f - KickBlend * 0.25f)).normalized;
+
+            Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
+            _pelvisBody.AddTorque(uprightAxis * (75f * _activeStrength) - _pelvisBody.angularVelocity * 7.5f, ForceMode.Acceleration);
+
+            Vector3 currentFwd = Vector3.ProjectOnPlane(_pelvisBody.transform.forward, Vector3.up);
+            if (currentFwd.sqrMagnitude > 0.001f)
+            {
+                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up);
+                _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 38f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
+            }
+
+            // 5) 수평 이동 힘
+            Vector3 currentHoriz = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z);
+            Vector3 velocityDiff = _desiredVelocity - currentHoriz;
+            _pelvisBody.AddForce(velocityDiff * _activeMoveAccel, ForceMode.Acceleration);
+        }
+
         private void Update()
         {
-            if (_ragdollActive) return;
+            if (_activeRagdollMode || _ragdollActive) return;
 
             float dt = Time.deltaTime;
             _time += dt;

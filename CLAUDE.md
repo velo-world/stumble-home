@@ -72,12 +72,12 @@
 - 변화: 시간 경과 **−8/분**, 술 한 잔 +15~25, 토하기 −25, 물 −10.
 - 취기가 곧 난이도 선택: 마시면 웃기지만 경찰에 잘 걸린다.
 
-### 3.4 몸의 구현
+### 3.4 몸의 구현 (Active Ragdoll 확정)
 
-- **풀 래그돌 금지.** `CharacterController`(캡슐) + 절차적 상체 기울기/IK. 네트워크 동기화와 복구 지옥을 피한다.
-- 흔들림: 목표 이동 벡터에 좌우 sin 노이즈 + 충돌 임펄스로 상체 tilt.
-- 넘어짐: 급회전 | 빙판 | 계단 낙차 | 차량 | BAC 80+ 확률 → 1.2~2초 넘어짐 → 기어가기(속도 40%).
-- 부축(Phase 2): 물리 조인트 대신 상태 머신. 이동 벡터 평균, 흔들림 −50%, 속도 −30%.
+- **상시 Active Ragdoll (`ConfigurableJoint` + Slerp Drive).** `CharacterVisual`이 10개 본(골반/몸통·머리·양 상완·전완·허벅지·종아리)에 `Rigidbody`·`Collider`·`ConfigurableJoint`를 구성한다.
+- 서 있기/걷기: 골반 `Rigidbody`에 지면 레이캐스트 기반 호버 스프링·수직 유지 토크·시선 회전 토크를 가하고, 각 관절의 `targetRotation`을 걷기/비틀거림/킥 목표 자세로 구동한다. 취기가 오를수록 `slerpDrive.positionSpring` 배율을 낮춰 관절이 흐느적거린다.
+- 넘어짐: `slerpDrive`를 최저로 낮추고 수직 토크를 꺼서 실제 물리 충돌로 쓰러지며, 기어가기는 골반에 가속 힘을 보탠다. 기상 시 스프링을 다시 서서히 올려 바닥을 짚고 일어난다.
+- 부축(Phase 2): 두 플레이어 골반 사이 거리/스프링 조인트 또는 평균 이동 벡터로 구현.
 
 ### 3.5 방해물 · 배신 기믹
 
@@ -99,8 +99,10 @@
 
 ### 3.7 네트워크 (Phase 2 확정 대상)
 
-호스트 권한 P2P(SteamNetworkingSockets), 20~30Hz, 충돌/넘어짐은 호스트 판정 + 클라이언트 예측·보정, 최대 4인, 재접속 60초.
-NGO(Netcode for GameObjects)와 Mirror 중 **Phase 2 시작 시 하나로 확정**한다. 그 전에는 네트워크 코드를 넣지 않는다.
+- **호스트 권한 P2P (SteamNetworkingSockets + NGO 또는 Mirror).**
+- Active Ragdoll 물리는 **호스트(방장) 한 곳에서만 시뮬레이션**하고, 클라이언트는 입력(`WASD`, 중심/펀치/킥/잡기)만 전송한다.
+- 호스트는 20~30Hz로 각 플레이어의 **골반 위치/회전 + 주요 관절 회전값(약 8~10개)을 압축 브로드캐스트**하여 모든 화면에 동일한 물리 포즈를 재현한다.
+- 최대 4인, 재접속 60초. Phase 2 시작 시 NGO/Mirror 중 하나로 확정한다. 그 전에는 네트워크 코드를 넣지 않는다.
 
 ---
 
@@ -129,7 +131,7 @@ docs/          GDD, 참고 이미지, 셋업 문서
 
 - `private` 필드는 `_camelCase`, 프로퍼티는 `PascalCase`, 상수는 `PascalCase`.
 - 이벤트로 UI·연출을 분리한다(`Fell`, `GotUp`, `Expired`). HUD가 게임 로직을 직접 돌리지 않는다.
-- `Update`에서 `Rigidbody`를 직접 만지지 않는다. 물리 힘은 `FixedUpdate`, 이동은 `CharacterController.Move`.
+- `Update`에서 `Rigidbody`를 직접 만지지 않는다. 물리 힘·Active Ragdoll 구동은 `FixedUpdate`에서 처리한다.
 - `GetComponent`는 `Awake`에서 캐시한다.
 - 입력은 반드시 `StumbleInput`(Core)을 거친다. `Input.GetKey`나 `Keyboard.current`를 게임플레이 코드에 직접 쓰지 않는다 — 프로젝트 설정(Active Input Handling)이 바뀌어도 컴파일되도록 하기 위함이다.
 - 새 기능은 `[SerializeField]` 기본값으로 "Play하면 바로 동작"하게 만든다.

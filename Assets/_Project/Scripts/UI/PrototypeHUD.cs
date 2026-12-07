@@ -104,7 +104,7 @@ namespace Velo.StumbleHome.UI
             Rect panel = new Rect(width - 236f, 16f, 220f, 118f);
             DrawRect(panel, PanelColor);
 
-            float distance = homeMarker != null ? Vector3.Distance(player.transform.position, homeMarker.position) : 0f;
+            float distance = homeMarker != null ? Vector3.Distance(player.BodyPosition, homeMarker.position) : 0f;
             GUI.Label(new Rect(panel.x + 14f, panel.y + 8f, 200f, 22f), $"HOME  {distance:0} m", _label);
 
             if (player.Meter != null && player.Meter.IsSoberBuffActive)
