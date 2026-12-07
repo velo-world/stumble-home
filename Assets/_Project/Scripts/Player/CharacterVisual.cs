@@ -87,7 +87,9 @@ namespace Velo.StumbleHome.Player
         private float _wobbleSeed;
         private float _smoothedBalance;
         private float _smoothedFall;
+        private float _fallVelocity;
         private float _fallRollSign = 1f;
+        private float _impactTimer = 99f;
         private float _walkCycle;
 
         private void Awake()
@@ -317,12 +319,26 @@ namespace Velo.StumbleHome.Player
             if (_smoothedFall < 0.05f && targetFall > 0.05f)
             {
                 _fallRollSign = Mathf.Abs(Balance) > 0.05f ? Mathf.Sign(Balance) : (Random.value < 0.5f ? -1f : 1f);
+                _fallVelocity = 0f;
             }
 
             _smoothedBalance = Mathf.Lerp(_smoothedBalance, Mathf.Clamp(Balance, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
-            // 넘어질 때는 중력처럼 가속하고, 일어날 때는 부드럽게 감속
-            float fallSpeed = targetFall > _smoothedFall ? 5.5f : 3.2f;
-            _smoothedFall = Mathf.Lerp(_smoothedFall, targetFall, 1f - Mathf.Exp(-fallSpeed * dt));
+
+            // 넘어질 때는 중력 가속(처음엔 천천히 휘청이다가 바닥에 쿵), 일어날 때는 천천히 짚고 일어남
+            float prevFall = _smoothedFall;
+            if (targetFall > _smoothedFall)
+            {
+                _fallVelocity += 7.5f * dt;
+                _smoothedFall = Mathf.Min(targetFall, _smoothedFall + _fallVelocity * dt);
+                if (prevFall < 0.92f && _smoothedFall >= 0.92f) _impactTimer = 0f;
+            }
+            else
+            {
+                _fallVelocity = 0f;
+                _smoothedFall = Mathf.Lerp(_smoothedFall, targetFall, 1f - Mathf.Exp(-3.4f * dt));
+            }
+            _impactTimer += dt;
+            float impactBounce = _impactTimer < 0.6f ? Mathf.Exp(-_impactTimer * 7f) * Mathf.Sin(_impactTimer * 26f) : 0f;
 
             float loco = Mathf.Clamp01(Locomotion);
             _walkCycle += loco * dt * 8.5f;
@@ -336,22 +352,23 @@ namespace Velo.StumbleHome.Player
             float idleSideSway = (nSide * 11f + Mathf.Sin(_time * 3.4f + _wobbleSeed) * 3.5f) * (1f + urgency * 1.5f);
             float idleFrontSway = (nFront * 8.5f + Mathf.Cos(_time * 2.9f + _wobbleSeed) * 2.5f) * (1f + urgency * 1.6f) * standing;
 
-            // 넘어질수록 몸통이 바닥으로 내려오고, 걸을 때는 살짝 통통 튄다
+            // 넘어질 때 0~0.35 구간에선 무릎이 먼저 꺾여 내려앉고, 이후 바닥으로 쿵 떨어진 뒤 살짝 튕김
+            float buckle = Mathf.Sin(Mathf.Clamp01(_smoothedFall / 0.55f) * Mathf.PI);
             float walkBob = Mathf.Abs(Mathf.Sin(_walkCycle)) * 0.045f * loco * (1f - _smoothedFall);
-            float fallDrop = Mathf.Lerp(0f, -0.25f, Mathf.SmoothStep(0f, 1f, _smoothedFall));
-            float getUpDip = IsGettingUp ? -Mathf.Sin(_smoothedFall * Mathf.PI) * 0.06f : 0f;
+            float fallDrop = Mathf.Lerp(0f, -0.26f, Mathf.Pow(_smoothedFall, 1.35f)) + Mathf.Abs(impactBounce) * 0.045f;
+            float getUpDip = IsGettingUp ? -Mathf.Sin(_smoothedFall * Mathf.PI) * 0.08f : 0f;
             _pivot.localPosition = _pivotHome + new Vector3(0f, walkBob + fallDrop + getUpDip, 0f);
 
-            float fallRoll = _smoothedFall * 22f * _fallRollSign;
+            float fallRoll = Mathf.Pow(_smoothedFall, 1.2f) * 28f * _fallRollSign + impactBounce * 8f * _fallRollSign;
             float tilt = _smoothedBalance * 26f + idleSideSway * (1f - _smoothedFall) + fallRoll;
             if (Stun) tilt += Mathf.Sin(_time * 48f) * 6f;
 
             float walkYawTwist = Mathf.Sin(_walkCycle) * 7f * loco * (1f - _smoothedFall);
-            float fallPitch = Mathf.SmoothStep(0f, 84f, _smoothedFall) + idleFrontSway - KickBlend * 18f;
+            float fallPitch = Mathf.Pow(_smoothedFall, 1.45f) * 86f - impactBounce * 9f + idleFrontSway - KickBlend * 18f;
             _pivot.localRotation = Quaternion.Slerp(
                 _pivot.localRotation,
-                Quaternion.Euler(fallPitch, SpinAngle + walkYawTwist, tilt),
-                1f - Mathf.Exp(-14f * dt));
+                Quaternion.Euler(fallPitch, SpinAngle + walkYawTwist + _smoothedFall * 14f * _fallRollSign, tilt),
+                1f - Mathf.Exp(-16f * dt));
 
             // 걷기·비틀거림·발차기·넘어짐/기상 관절 애니메이션
             float swing = Mathf.Sin(_walkCycle) * 36f * loco;
@@ -360,36 +377,38 @@ namespace Velo.StumbleHome.Player
             float panicLift = (Mathf.Abs(_smoothedBalance) * 22f + urgency * 32f) * (1f - _smoothedFall);
             float kickAngle = KickBlend * -82f;
 
-            float legPitchL = swing + shuffle + KickBlend * 18f;
-            float legPitchR = Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend);
-            // 넘어졌을 때는 다리가 살짝 구부러지고 벌어짐
-            legPitchL = Mathf.Lerp(legPitchL, -16f, _smoothedFall);
-            legPitchR = Mathf.Lerp(legPitchR, -12f, _smoothedFall);
-            _legLeft.localRotation = Quaternion.Euler(legPitchL, 0f, 3f + urgency * 5f + _smoothedFall * 10f);
-            _legRight.localRotation = Quaternion.Euler(legPitchR, 0f, -3f - urgency * 5f - _smoothedFall * 10f);
+            // 넘어질 땐 좌우 다리가 비대칭으로 꺾여 널브러지고, 일어날 땐 한쪽 무릎을 세움
+            float fallLegL = IsGettingUp ? -48f : -12f + buckle * -24f;
+            float fallLegR = IsGettingUp ? -22f : -28f + buckle * -18f;
+            float legPitchL = Mathf.Lerp(swing + shuffle + KickBlend * 18f, fallLegL, _smoothedFall);
+            float legPitchR = Mathf.Lerp(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), fallLegR, _smoothedFall);
+            _legLeft.localRotation = Quaternion.Euler(legPitchL, _smoothedFall * -12f, 3f + urgency * 5f + _smoothedFall * 16f);
+            _legRight.localRotation = Quaternion.Euler(legPitchR, _smoothedFall * 18f, -3f - urgency * 5f - _smoothedFall * 22f);
 
-            // 무릎 굽힘: 다리를 뒤로/위로 들 때 무릎이 굽혀지고, 킥 정점에선 쭉 뻗음
-            float kneeBendL = Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.8f)) * 42f * loco + _smoothedFall * 34f;
-            float kneeBendR = Mathf.Clamp01(Mathf.Sin(-_walkCycle + 0.8f)) * 42f * loco + _smoothedFall * 28f;
+            // 무릎 굽힘: 넘어지는 초반(buckle)에 무릎이 크게 꺾였다가 바닥에선 비대칭으로 풀림
+            float kneeBendL = Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.8f)) * 42f * loco + buckle * 58f + _smoothedFall * (IsGettingUp ? 78f : 42f);
+            float kneeBendR = Mathf.Clamp01(Mathf.Sin(-_walkCycle + 0.8f)) * 42f * loco + buckle * 44f + _smoothedFall * (IsGettingUp ? 35f : 18f);
             kneeBendR = Mathf.Lerp(kneeBendR, 8f, KickBlend);
             _kneeLeft.localRotation = Quaternion.Euler(kneeBendL, 0f, 0f);
             _kneeRight.localRotation = Quaternion.Euler(kneeBendR, 0f, 0f);
 
-            // 팔 + 팔꿈치: 기상 중에는 팔을 앞으로 뻗어 바닥을 짚는 느낌
-            float pushUpReach = IsGettingUp ? Mathf.Sin(_smoothedFall * Mathf.PI) * -65f : _smoothedFall * -35f;
-            float armPitchL = -swing * 0.8f + armFlail + pushUpReach;
-            float armPitchR = swing * 0.8f - armFlail + pushUpReach;
-            _armLeft.localRotation = Quaternion.Euler(armPitchL, 0f, 18f + _smoothedBalance * 22f + panicLift + _smoothedFall * 24f);
-            _armRight.localRotation = Quaternion.Euler(armPitchR, 0f, -18f + _smoothedBalance * 22f - panicLift - _smoothedFall * 24f);
+            // 팔 + 팔꿈치: 넘어질 땐 허우적대며 벌어지고 바닥에 닿을 때 튕김, 기상 땐 바닥 짚고 밀어 올림
+            float fallArmL = IsGettingUp ? -Mathf.Sin(_smoothedFall * Mathf.PI) * 75f : buckle * -55f + _smoothedFall * (-25f + impactBounce * 18f);
+            float fallArmR = IsGettingUp ? -Mathf.Sin(_smoothedFall * Mathf.PI) * 65f : buckle * -40f + _smoothedFall * (-48f - impactBounce * 18f);
+            float armPitchL = Mathf.Lerp(-swing * 0.8f + armFlail, fallArmL, _smoothedFall);
+            float armPitchR = Mathf.Lerp(swing * 0.8f - armFlail, fallArmR, _smoothedFall);
+            _armLeft.localRotation = Quaternion.Euler(armPitchL, 0f, 18f + _smoothedBalance * 22f + panicLift + buckle * 35f + _smoothedFall * 46f);
+            _armRight.localRotation = Quaternion.Euler(armPitchR, 0f, -18f + _smoothedBalance * 22f - panicLift - buckle * 30f - _smoothedFall * 54f);
 
-            float elbowBendL = -22f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * 28f * loco - _smoothedFall * 25f;
-            float elbowBendR = -22f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * 28f * loco - _smoothedFall * 25f;
+            float elbowBendL = -22f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * 28f * loco - buckle * 35f - _smoothedFall * (IsGettingUp ? 45f : 18f);
+            float elbowBendR = -22f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * 28f * loco - buckle * 25f - _smoothedFall * (IsGettingUp ? 40f : 32f);
             _elbowLeft.localRotation = Quaternion.Euler(elbowBendL, 0f, 0f);
             _elbowRight.localRotation = Quaternion.Euler(elbowBendR, 0f, 0f);
 
-            // 술 취한 고개 흔들림 + 토할 때 숙이기
-            float headRoll = Mathf.Sin(_time * 1.9f) * (6f + urgency * 10f) + _smoothedBalance * 14f;
-            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.6f) * (5f + urgency * 8f);
+            // 술 취한 고개 흔들림 + 넘어질 때 관성으로 고개가 뒤/옆으로 젖혀졌다가 바닥에서 튕김
+            float headRoll = Mathf.Sin(_time * 1.9f) * (6f + urgency * 10f) + _smoothedBalance * 14f + _smoothedFall * 22f * _fallRollSign;
+            float fallHeadPitch = buckle * -28f + _smoothedFall * 18f + impactBounce * 22f;
+            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.6f) * (5f + urgency * 8f) + fallHeadPitch;
             _head.localRotation = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.5f) * (8f + urgency * 8f), headRoll);
             _head.localPosition = _headHome + new Vector3(0f, Mathf.Sin(_time * 2.4f + 0.6f) * 0.016f, 0f);
 
