@@ -106,6 +106,7 @@ namespace Velo.StumbleHome.Player
         private float _activeStrength = 1f;
         private float _activeMoveAccel = 16f;
         private bool _activeGrounded;
+        private float _jumpGraceTimer;
 
         public bool IsRagdollActive => _ragdollActive;
         public bool IsActiveRagdollMode => _activeRagdollMode;
@@ -381,6 +382,18 @@ namespace Velo.StumbleHome.Player
             _pelvisBody.AddTorque(torque, ForceMode.VelocityChange);
         }
 
+        public void Jump(float jumpVelocity)
+        {
+            if (_pelvisBody == null || !_activeGrounded || _jumpGraceTimer > 0f) return;
+            _jumpGraceTimer = 0.28f;
+            for (int i = 0; i < _ragdollBodies.Count; i++)
+            {
+                Vector3 v = _ragdollBodies[i].linearVelocity;
+                v.y = jumpVelocity;
+                _ragdollBodies[i].linearVelocity = v;
+            }
+        }
+
         public void TeleportRagdoll(Vector3 worldPosition)
         {
             if (_pelvisBody == null) return;
@@ -573,6 +586,7 @@ namespace Velo.StumbleHome.Player
 
             float dt = Time.fixedDeltaTime;
             _time += dt;
+            if (_jumpGraceTimer > 0f) _jumpGraceTimer -= dt;
             _smoothedBalance = Mathf.Lerp(_smoothedBalance, Mathf.Clamp(Balance, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
 
             float loco = Mathf.Clamp01(Locomotion);
@@ -651,10 +665,9 @@ namespace Velo.StumbleHome.Player
                 return;
             }
 
-            // 4) 서 있기 호버 스프링(발 디딜 때 체중이 실려 살짝 내려앉고 뻗을 때 올라옴) + 수직 세우기 토크 + 시선 회전 토크
-            // stancePhase: 한쪽 발이 바닥을 힘껏 디디는 순간(1), 발 바꾸는 공중 순간(0)
+            // 4) 서 있기 호버 스프링(점프 직후 0.28초는 끔) + 수직 세우기 토크 + 시선 회전 토크
             float stancePhase = Mathf.Abs(Mathf.Cos(_walkCycle));
-            if (_activeGrounded)
+            if (_activeGrounded && _jumpGraceTimer <= 0f)
             {
                 float walkStepDip = (stancePhase - 0.5f) * 0.05f * loco;
                 float targetPelvisY = groundY + 0.53f - walkStepDip;

@@ -14,6 +14,7 @@ namespace Velo.StumbleHome.Core
         private AudioClip _kickClip;
         private AudioClip _fallClip;
         private AudioClip _punchClip;
+        private AudioClip _jumpClip;
 
         public static PrototypeAudio EnsureOn(GameObject host)
         {
@@ -32,6 +33,12 @@ namespace Velo.StumbleHome.Core
             _kickClip = BuildVoiceClip("Sfx_Kick_Euya", 0.34f, 210f, 340f, 175f, true);
             _fallClip = BuildVoiceClip("Sfx_Fall_Ah", 0.48f, 260f, 120f, 95f, false);
             _punchClip = BuildVoiceClip("Sfx_Punch_Huk", 0.20f, 180f, 230f, 130f, true);
+            _jumpClip = BuildVoiceClip("Sfx_Jump_Hup", 0.16f, 190f, 310f, 270f, false);
+        }
+
+        public void PlayJump()
+        {
+            if (_source != null && _jumpClip != null) _source.PlayOneShot(_jumpClip, 0.55f);
         }
 
         public void PlayKick()

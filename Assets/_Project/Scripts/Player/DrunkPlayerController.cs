@@ -37,6 +37,7 @@ namespace Velo.StumbleHome.Player
         [SerializeField, Min(0f)] private float sprintMultiplier = 1.8f;
         [SerializeField, Min(0.1f)] private float acceleration = 4.8f;
         [SerializeField, Min(0f)] private float turnSpeed = 260f;
+        [SerializeField, Min(1f)] private float jumpVelocity = 5.8f;
         [SerializeField] private float gravity = -22f;
 
         [Header("중심 · 비틀거림")]
@@ -383,9 +384,25 @@ namespace Velo.StumbleHome.Player
                 ApplyGravityAndMove(dt);
             }
 
+            if (!vulnerable && StumbleInput.JumpPressed) TryJump();
             if (!vulnerable && StumbleInput.PunchPressed) TryPunch();
             if (!vulnerable && StumbleInput.KickPressed) TryKick();
             if (!vulnerable && StumbleInput.ThrowUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
+        }
+
+        private void TryJump()
+        {
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                if (!visual.IsGrounded) return;
+                visual.Jump(jumpVelocity);
+                if (_audio != null) _audio.PlayJump();
+            }
+            else if (_controller != null && _controller.isGrounded)
+            {
+                _verticalVelocity = jumpVelocity;
+                if (_audio != null) _audio.PlayJump();
+            }
         }
 
         private void TickFalling(float dt)

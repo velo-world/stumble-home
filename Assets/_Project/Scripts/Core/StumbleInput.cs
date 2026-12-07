@@ -89,16 +89,32 @@ namespace Velo.StumbleHome.Core
             }
         }
 
-        /// <summary>Space 중심 잡기.</summary>
+        /// <summary>Space 점프.</summary>
+        public static bool JumpPressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                Keyboard keyboard = Keyboard.current;
+                return keyboard != null && keyboard.spaceKey.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKeyDown(KeyCode.Space);
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>C 또는 Ctrl 중심 잡기.</summary>
         public static bool CenterHeld
         {
             get
             {
 #if ENABLE_INPUT_SYSTEM
                 Keyboard keyboard = Keyboard.current;
-                return keyboard != null && keyboard.spaceKey.isPressed;
+                return keyboard != null && (keyboard.cKey.isPressed || keyboard.leftCtrlKey.isPressed);
 #elif ENABLE_LEGACY_INPUT_MANAGER
-                return Input.GetKey(KeyCode.Space);
+                return Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
 #else
                 return false;
 #endif
