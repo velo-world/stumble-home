@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using Velo.StumbleHome.Network;
 using Velo.StumbleHome.Obstacles;
 using Velo.StumbleHome.Player;
 using Velo.StumbleHome.UI;
@@ -52,13 +53,20 @@ namespace Velo.StumbleHome.Core
             ConfigureEnvironment();
             BuildWorld();
             CreateTimer();
-            GameObject player = CreatePlayer();
-            CreateCamera(player.transform);
+            CreateCamera(null);
             CreateDummies();
             CreateTestStageObstacles();
-            CreateHud(player);
 
-            Debug.Log("[STUMBLE HOME] Phase 1 테스트 스테이지 준비 완료. 배달 오토바이와 길고양이를 피해 집 현관문까지 귀가하세요!", this);
+            NetworkBootstrap net = gameObject.AddComponent<NetworkBootstrap>();
+            net.Configure(() =>
+            {
+                GameObject player = CreatePlayer();
+                ThirdPersonCamera cam = Object.FindFirstObjectByType<ThirdPersonCamera>();
+                if (cam != null) cam.Configure(player.transform, player.GetComponent<DrunkMeter>());
+                CreateHud(player);
+            });
+
+            Debug.Log("[STUMBLE HOME] Phase 2 테스트 준비 완료. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
         }
 
         private void CreateTestStageObstacles()
@@ -215,11 +223,11 @@ namespace Velo.StumbleHome.Core
             camera.nearClipPlane = 0.08f;
             camera.farClipPlane = 240f;
             camera.fieldOfView = 62f;
-            camera.transform.position = target.position + new Vector3(0f, 2.2f, -4f);
+            camera.transform.position = (target != null ? target.position : Vector3.zero) + new Vector3(0f, 2.2f, -4f);
 
             ThirdPersonCamera follow = camera.GetComponent<ThirdPersonCamera>();
             if (follow == null) follow = camera.gameObject.AddComponent<ThirdPersonCamera>();
-            follow.Configure(target, target.GetComponent<DrunkMeter>());
+            if (target != null) follow.Configure(target, target.GetComponent<DrunkMeter>());
         }
 
         private void CreateDummies()

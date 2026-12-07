@@ -282,16 +282,31 @@ namespace Velo.StumbleHome.Player
         private void TickWalking(float dt)
         {
             float stagger = SwayScale;
-            bool centering = StumbleInput.CenterHeld;
-            bool grabInput = StumbleInput.GrabHeld;
+            bool centering = _useExternalInput ? _extCenter : StumbleInput.CenterHeld;
+            bool grabInput = _useExternalInput ? _extGrab : StumbleInput.GrabHeld;
             bool vulnerable = drunkMeter != null && drunkMeter.IsVulnerable;
 
             UpdateGrab(grabInput && !vulnerable);
             bool grabbing = _grabAnchor != null;
 
-            float moveAxis = vulnerable ? 0f : StumbleInput.MoveAxis;
-            float strafeAxis = vulnerable ? 0f : StumbleInput.CounterAxis;
-            bool sprinting = !vulnerable && StumbleInput.SprintHeld && (Mathf.Abs(moveAxis) > 0.1f || Mathf.Abs(strafeAxis) > 0.1f);
+            float rawMove = _useExternalInput ? _extMove : StumbleInput.MoveAxis;
+            float rawStrafe = _useExternalInput ? _extStrafe : StumbleInput.CounterAxis;
+            bool rawSprint = _useExternalInput ? _extSprint : StumbleInput.SprintHeld;
+            bool jumpPressed = _useExternalInput ? _extJump : StumbleInput.JumpPressed;
+            bool punchPressed = _useExternalInput ? _extPunch : StumbleInput.PunchPressed;
+            bool kickPressed = _useExternalInput ? _extKick : StumbleInput.KickPressed;
+            bool throwUpPressed = _useExternalInput ? _extThrowUp : StumbleInput.ThrowUpPressed;
+            if (_useExternalInput)
+            {
+                _extJump = false;
+                _extPunch = false;
+                _extKick = false;
+                _extThrowUp = false;
+            }
+
+            float moveAxis = vulnerable ? 0f : rawMove;
+            float strafeAxis = vulnerable ? 0f : rawStrafe;
+            bool sprinting = !vulnerable && rawSprint && (Mathf.Abs(moveAxis) > 0.1f || Mathf.Abs(strafeAxis) > 0.1f);
 
             // 1) 중심 흐트러짐 — 계속 걸어야 안 넘어진다.
             float noise = Mathf.PerlinNoise(Time.time * swaySpeed, 0.37f) * 2f - 1f;
@@ -307,7 +322,7 @@ namespace Velo.StumbleHome.Player
             {
                 _balance = Mathf.MoveTowards(_balance, 0f, counterSpeed * dt);
             }
-            _balance += StumbleInput.MouseDelta.x * mouseCounterStrength;
+            if (!_useExternalInput) _balance += StumbleInput.MouseDelta.x * mouseCounterStrength;
             _balance = Mathf.Clamp(_balance, -1f, 1f);
 
             float threshold = fallThreshold * (centering ? 1.15f : 1f);
@@ -384,10 +399,10 @@ namespace Velo.StumbleHome.Player
                 ApplyGravityAndMove(dt);
             }
 
-            if (!vulnerable && StumbleInput.JumpPressed) TryJump();
-            if (!vulnerable && StumbleInput.PunchPressed) TryPunch();
-            if (!vulnerable && StumbleInput.KickPressed) TryKick();
-            if (!vulnerable && StumbleInput.ThrowUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
+            if (!vulnerable && jumpPressed) TryJump();
+            if (!vulnerable && punchPressed) TryPunch();
+            if (!vulnerable && kickPressed) TryKick();
+            if (!vulnerable && throwUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
         }
 
         private void TryJump()
@@ -705,6 +720,14 @@ namespace Velo.StumbleHome.Player
 
         private void GetCameraBasis(out Vector3 forward, out Vector3 right)
         {
+            if (_useExternalInput)
+            {
+                Quaternion yawRot = Quaternion.Euler(0f, _extCameraYaw, 0f);
+                forward = yawRot * Vector3.forward;
+                right = yawRot * Vector3.right;
+                return;
+            }
+
             Transform cam = cameraTransform;
             if (cam == null && Camera.main != null) cam = Camera.main.transform;
 

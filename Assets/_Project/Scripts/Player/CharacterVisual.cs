@@ -86,6 +86,7 @@ namespace Velo.StumbleHome.Player
 
         private bool _ragdollActive;
         private bool _activeRagdollMode;
+        private bool _networkReplayMode;
         private readonly List<Rigidbody> _ragdollBodies = new List<Rigidbody>();
         private readonly List<Collider> _ragdollColliders = new List<Collider>();
         private readonly List<ConfigurableJoint> _limbJoints = new List<ConfigurableJoint>();
@@ -370,7 +371,48 @@ namespace Velo.StumbleHome.Player
         {
             if (_activeRagdollMode) return;
             _activeRagdollMode = true;
+            _networkReplayMode = false;
             SetRagdollState(true);
+        }
+
+        public void EnableNetworkReplayMode()
+        {
+            _activeRagdollMode = false;
+            _networkReplayMode = true;
+            SetRagdollState(false);
+        }
+
+        public void CapturePose(out Vector3 pelvisWorldPos, out Quaternion pelvisWorldRot, Quaternion[] limbLocals)
+        {
+            pelvisWorldPos = _pivot != null ? _pivot.position : transform.position;
+            pelvisWorldRot = _pivot != null ? _pivot.rotation : transform.rotation;
+            if (limbLocals == null || limbLocals.Length < 9) return;
+            limbLocals[0] = _head != null ? _head.localRotation : Quaternion.identity;
+            limbLocals[1] = _armLeft != null ? _armLeft.localRotation : Quaternion.identity;
+            limbLocals[2] = _elbowLeft != null ? _elbowLeft.localRotation : Quaternion.identity;
+            limbLocals[3] = _armRight != null ? _armRight.localRotation : Quaternion.identity;
+            limbLocals[4] = _elbowRight != null ? _elbowRight.localRotation : Quaternion.identity;
+            limbLocals[5] = _legLeft != null ? _legLeft.localRotation : Quaternion.identity;
+            limbLocals[6] = _kneeLeft != null ? _kneeLeft.localRotation : Quaternion.identity;
+            limbLocals[7] = _legRight != null ? _legRight.localRotation : Quaternion.identity;
+            limbLocals[8] = _kneeRight != null ? _kneeRight.localRotation : Quaternion.identity;
+        }
+
+        public void ApplyNetworkPose(Vector3 pelvisWorldPos, Quaternion pelvisWorldRot, Quaternion[] limbLocals, float blend)
+        {
+            if (_pivot == null) return;
+            _pivot.position = Vector3.Lerp(_pivot.position, pelvisWorldPos, blend);
+            _pivot.rotation = Quaternion.Slerp(_pivot.rotation, pelvisWorldRot, blend);
+            if (limbLocals == null || limbLocals.Length < 9) return;
+            if (_head != null) _head.localRotation = Quaternion.Slerp(_head.localRotation, limbLocals[0], blend);
+            if (_armLeft != null) _armLeft.localRotation = Quaternion.Slerp(_armLeft.localRotation, limbLocals[1], blend);
+            if (_elbowLeft != null) _elbowLeft.localRotation = Quaternion.Slerp(_elbowLeft.localRotation, limbLocals[2], blend);
+            if (_armRight != null) _armRight.localRotation = Quaternion.Slerp(_armRight.localRotation, limbLocals[3], blend);
+            if (_elbowRight != null) _elbowRight.localRotation = Quaternion.Slerp(_elbowRight.localRotation, limbLocals[4], blend);
+            if (_legLeft != null) _legLeft.localRotation = Quaternion.Slerp(_legLeft.localRotation, limbLocals[5], blend);
+            if (_kneeLeft != null) _kneeLeft.localRotation = Quaternion.Slerp(_kneeLeft.localRotation, limbLocals[6], blend);
+            if (_legRight != null) _legRight.localRotation = Quaternion.Slerp(_legRight.localRotation, limbLocals[7], blend);
+            if (_kneeRight != null) _kneeRight.localRotation = Quaternion.Slerp(_kneeRight.localRotation, limbLocals[8], blend);
         }
 
         public void SetActiveControl(Vector3 desiredVelocity, Vector3 desiredFacing, float strength, float moveAccel)
@@ -727,7 +769,7 @@ namespace Velo.StumbleHome.Player
 
         private void Update()
         {
-            if (_activeRagdollMode || _ragdollActive) return;
+            if (_activeRagdollMode || _ragdollActive || _networkReplayMode) return;
 
             float dt = Time.deltaTime;
             _time += dt;
