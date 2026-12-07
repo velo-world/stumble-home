@@ -742,7 +742,9 @@ namespace Velo.StumbleHome.Player
             visual.Balance = _balance;
             visual.FallBlend = fallBlend;
             visual.IsGettingUp = _state == MotionState.GettingUp;
-            visual.Locomotion = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier);
+            visual.Locomotion = _state == MotionState.Walking
+                ? new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier)
+                : 0f;
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
             visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
             visual.IdleUrgency = _state == MotionState.Walking && _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;

@@ -107,6 +107,9 @@ namespace Velo.StumbleHome.Player
         private float _activeMoveAccel = 16f;
         private bool _activeGrounded;
         private float _jumpGraceTimer;
+        private PhysicsMaterial _zeroFrictionMat;
+        private PhysicsMaterial _fallFrictionMat;
+        private bool _usingFallFriction;
 
         public bool IsRagdollActive => _ragdollActive;
         public bool IsActiveRagdollMode => _activeRagdollMode;
@@ -244,13 +247,21 @@ namespace Velo.StumbleHome.Player
 
         private void BuildRagdoll()
         {
-            PhysicsMaterial zeroFriction = new PhysicsMaterial("ActiveRagdollLimb")
+            _zeroFrictionMat = new PhysicsMaterial("ActiveRagdollLimb")
             {
                 dynamicFriction = 0f,
                 staticFriction = 0f,
                 frictionCombine = PhysicsMaterialCombine.Minimum,
                 bounciness = 0.05f
             };
+            _fallFrictionMat = new PhysicsMaterial("ActiveRagdollFallen")
+            {
+                dynamicFriction = 0.75f,
+                staticFriction = 0.75f,
+                frictionCombine = PhysicsMaterialCombine.Average,
+                bounciness = 0.05f
+            };
+            PhysicsMaterial zeroFriction = _zeroFrictionMat;
 
             _pelvisBody = AddRagdollCapsule(_pivot.gameObject, new Vector3(0f, 0.14f, 0f), 0.23f, 0.56f, 1, 18f, zeroFriction);
             Rigidbody headRb = AddRagdollSphere(_head.gameObject, Vector3.zero, 0.30f, 5f, zeroFriction);
@@ -596,8 +607,17 @@ namespace Velo.StumbleHome.Player
             float cycleRate = loco > 0.05f ? Mathf.Max(5.2f, horizSpeed * 4.6f) * drunkGaitJitter : 0f;
             _walkCycle += cycleRate * dt;
 
-            // 1) 관절 스프링 강도 조절 — 취하거나 넘어질수록 흐느적거린다.
-            float jointScale = _activeStrength <= 0.01f ? 0.02f : Mathf.Lerp(0.38f, 0.92f, _activeStrength);
+            // 1) 관절 스프링 강도 및 바닥 마찰력 조절 — 넘어지면 마찰력을 켜서 미끄러지지 않게 한다.
+            bool fallen = _activeStrength <= 0.01f;
+            if (fallen != _usingFallFriction)
+            {
+                _usingFallFriction = fallen;
+                PhysicsMaterial mat = fallen ? _fallFrictionMat : _zeroFrictionMat;
+                for (int i = 0; i < _ragdollColliders.Count; i++) _ragdollColliders[i].sharedMaterial = mat;
+                for (int i = 0; i < _ragdollBodies.Count; i++) _ragdollBodies[i].linearDamping = fallen ? 2.2f : 0.55f;
+            }
+
+            float jointScale = fallen ? 0.02f : Mathf.Lerp(0.38f, 0.92f, _activeStrength);
             for (int i = 0; i < _limbJoints.Count; i++)
             {
                 JointDrive drive = _limbJoints[i].slerpDrive;
