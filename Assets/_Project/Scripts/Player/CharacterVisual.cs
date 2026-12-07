@@ -200,6 +200,10 @@ namespace Velo.StumbleHome.Player
             Part("HandL", PrimitiveType.Sphere, _elbowLeft, new Vector3(0f, -0.17f, 0f), new Vector3(0.16f, 0.16f, 0.16f), palette.Skin);
             Part("HandR", PrimitiveType.Sphere, _elbowRight, new Vector3(0f, -0.17f, 0f), new Vector3(0.16f, 0.16f, 0.16f), palette.Skin);
 
+            GameObject bottle = Part("SojuBottle", PrimitiveType.Cylinder, _elbowRight, new Vector3(0.03f, -0.16f, 0.12f), new Vector3(0.09f, 0.15f, 0.09f), new Color(0.12f, 0.52f, 0.22f));
+            bottle.transform.localRotation = Quaternion.Euler(72f, 0f, -12f);
+            Part("SojuNeck", PrimitiveType.Cylinder, bottle.transform, new Vector3(0f, 1.15f, 0f), new Vector3(0.45f, 0.45f, 0.45f), new Color(0.12f, 0.52f, 0.22f));
+
             // 마시멜로 네모 머리 (귀·코 없는 둥근 네모 장난감 스타일)
             GameObject head = RoundedBoxPart("Head", _pivot, new Vector3(0f, 0.78f, 0f), new Vector3(0.76f, 0.64f, 0.64f), 0.18f, palette.Skin);
             _head = head.transform;
@@ -604,12 +608,12 @@ namespace Velo.StumbleHome.Player
             Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(-Mathf.Sin(_walkCycle + 0.5f)) * 74f * loco, 0f, 0f);
             Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.5f)) * 74f * loco, 8f, KickBlend), 0f, 0f);
 
-            // 양팔 모두 흐느적거리며 균형을 잡는다.
+            // 왼팔은 흐느적거리며 균형 잡고, 오른팔은 소주병을 앞으로 쥐고 비틀거린다.
             float pushUpReach = IsGettingUp ? -65f : 0f;
             Quaternion targetArmL = Quaternion.Euler(-swing * 0.9f + armFlail + pushUpReach, 0f, 24f + _smoothedBalance * 24f + panicLift + loco * 14f);
-            Quaternion targetArmR = Quaternion.Euler(swing * 0.9f - armFlail + pushUpReach, 0f, -24f + _smoothedBalance * 24f - panicLift - loco * 14f);
+            Quaternion targetArmR = Quaternion.Euler(swing * 0.4f - armFlail * 0.6f - 32f + pushUpReach, 0f, -22f + _smoothedBalance * 22f - panicLift);
             Quaternion targetElbowL = Quaternion.Euler(-24f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * 34f * loco, 0f, 0f);
-            Quaternion targetElbowR = Quaternion.Euler(-24f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * 34f * loco, 0f, 0f);
+            Quaternion targetElbowR = Quaternion.Euler(-68f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * 18f * loco, 0f, 0f);
 
             float headRoll = Mathf.Sin(_time * 2.1f) * (9f + urgency * 12f + loco * 8f) + _smoothedBalance * 18f;
             float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.8f) * (7f + urgency * 9f + loco * 6f);
