@@ -15,6 +15,7 @@ namespace Velo.StumbleHome.Network
         private string _address = "127.0.0.1";
         private ushort _port = 7777;
         private bool _started;
+        private string _status = "";
         private Action _onSoloRequested;
         private NetworkManager _networkManager;
         private UnityTransport _transport;
@@ -29,12 +30,23 @@ namespace Velo.StumbleHome.Network
             EnsureNetworkManager();
         }
 
+        private void Update()
+        {
+            if (!_started)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+        }
+
         private void EnsureNetworkManager()
         {
             _networkManager = NetworkManager.Singleton;
             if (_networkManager == null)
             {
                 GameObject nmHost = new GameObject("[NetworkManager]");
+                nmHost.SetActive(false);
+
                 _networkManager = nmHost.AddComponent<NetworkManager>();
                 _transport = nmHost.AddComponent<UnityTransport>();
                 _networkManager.NetworkConfig = new NetworkConfig
@@ -42,20 +54,33 @@ namespace Velo.StumbleHome.Network
                     NetworkTransport = _transport,
                     EnableSceneManagement = false
                 };
+
+                GameObject playerPrefab = Resources.Load<GameObject>("NetworkPlayer");
+                if (playerPrefab != null)
+                {
+                    _networkManager.NetworkConfig.PlayerPrefab = playerPrefab;
+                    _networkManager.NetworkConfig.Prefabs.Add(new NetworkPrefab { Prefab = playerPrefab });
+                }
+                else
+                {
+                    _status = "Resources/NetworkPlayer 프리팹 없음 (상단 VELO > Rebuild Network Prefab 실행 필요)";
+                    Debug.LogWarning("[NetworkBootstrap] " + _status);
+                }
+
+                nmHost.SetActive(true);
             }
             else
             {
                 _transport = _networkManager.GetComponent<UnityTransport>();
-            }
-
-            GameObject playerPrefab = Resources.Load<GameObject>("NetworkPlayer");
-            if (playerPrefab != null)
-            {
-                _networkManager.NetworkConfig.PlayerPrefab = playerPrefab;
-            }
-            else
-            {
-                Debug.LogWarning("[NetworkBootstrap] Resources/NetworkPlayer 프리팹이 아직 생성되지 않았습니다. Unity 메뉴 VELO > Rebuild Network Prefab을 실행하거나 도메인 리로드를 기다려 주세요.");
+                if (_networkManager.NetworkConfig.PlayerPrefab == null)
+                {
+                    GameObject playerPrefab = Resources.Load<GameObject>("NetworkPlayer");
+                    if (playerPrefab != null)
+                    {
+                        _networkManager.NetworkConfig.PlayerPrefab = playerPrefab;
+                        _networkManager.AddNetworkPrefab(playerPrefab);
+                    }
+                }
             }
         }
 
@@ -63,7 +88,7 @@ namespace Velo.StumbleHome.Network
         {
             if (_started) return;
 
-            GUILayout.BeginArea(new Rect(18f, 18f, 260f, 195f), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(18f, 18f, 280f, 230f), GUI.skin.box);
             GUILayout.Label("STUMBLE HOME · Phase 2 테스트");
             GUILayout.Space(4f);
 
@@ -89,6 +114,12 @@ namespace Velo.StumbleHome.Network
                 StartSolo();
             }
 
+            if (!string.IsNullOrEmpty(_status))
+            {
+                GUILayout.Space(4f);
+                GUILayout.Label(_status);
+            }
+
             GUILayout.EndArea();
         }
 
@@ -97,7 +128,8 @@ namespace Velo.StumbleHome.Network
             if (_networkManager == null) EnsureNetworkManager();
             if (_networkManager.NetworkConfig.PlayerPrefab == null)
             {
-                Debug.LogError("[NetworkBootstrap] PlayerPrefab이 없어 Host를 시작할 수 없습니다.");
+                _status = "PlayerPrefab 없음! 상단 VELO > Rebuild Network Prefab 클릭";
+                Debug.LogError("[NetworkBootstrap] " + _status);
                 return;
             }
 
@@ -105,6 +137,12 @@ namespace Velo.StumbleHome.Network
             if (_networkManager.StartHost())
             {
                 _started = true;
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+            else
+            {
+                _status = "StartHost 실패 (포트 7777 충돌 또는 콘솔 확인)";
             }
         }
 
@@ -113,7 +151,8 @@ namespace Velo.StumbleHome.Network
             if (_networkManager == null) EnsureNetworkManager();
             if (_networkManager.NetworkConfig.PlayerPrefab == null)
             {
-                Debug.LogError("[NetworkBootstrap] PlayerPrefab이 없어 Client를 시작할 수 없습니다.");
+                _status = "PlayerPrefab 없음! 상단 VELO > Rebuild Network Prefab 클릭";
+                Debug.LogError("[NetworkBootstrap] " + _status);
                 return;
             }
 
@@ -121,12 +160,20 @@ namespace Velo.StumbleHome.Network
             if (_networkManager.StartClient())
             {
                 _started = true;
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+            else
+            {
+                _status = "StartClient 실패 (Host가 먼저 켜져 있는지 확인)";
             }
         }
 
         private void StartSolo()
         {
             _started = true;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
             _onSoloRequested?.Invoke();
         }
     }
