@@ -10,10 +10,14 @@ namespace Velo.StumbleHome.Obstacles
     /// </summary>
     public sealed class AlleyScooter : MonoBehaviour
     {
-        [Header("주행")]
-        [SerializeField, Min(1f)] private float speed = 11.5f;
+        [Header("주행 · 랜덤 스폰")]
+        [SerializeField, Min(1f)] private float minSpeed = 9.5f;
+        [SerializeField, Min(1f)] private float maxSpeed = 14.5f;
+        [SerializeField] private float minLaneX = -5.5f;
+        [SerializeField] private float maxLaneX = 6.2f;
         [SerializeField] private float startZ = 76f;
         [SerializeField] private float endZ = -8f;
+        [SerializeField, Min(0f)] private float respawnDelay = 0.8f;
 
         [Header("충돌")]
         [SerializeField] private bool lethalOnHit = false;
@@ -21,7 +25,9 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField, Min(1f)] private float upwardForce = 8.5f;
         [SerializeField, Min(0.2f)] private float hitCooldown = 1.5f;
 
+        private float _speed;
         private float _cooldown;
+        private float _waitTimer;
         private Vector3 _travelDir;
         private DrunkPlayerController _player;
 
@@ -29,13 +35,14 @@ namespace Velo.StumbleHome.Obstacles
         {
             startZ = zStart;
             endZ = zEnd;
-            speed = moveSpeed;
+            _speed = moveSpeed;
             _travelDir = (endZ >= startZ ? Vector3.forward : Vector3.back);
             transform.rotation = Quaternion.LookRotation(_travelDir, Vector3.up);
         }
 
         private void Start()
         {
+            if (_speed <= 0f) _speed = Random.Range(minSpeed, maxSpeed);
             if (_travelDir == Vector3.zero)
             {
                 _travelDir = (endZ >= startZ ? Vector3.forward : Vector3.back);
@@ -47,18 +54,43 @@ namespace Velo.StumbleHome.Obstacles
         private void Update()
         {
             if (_cooldown > 0f) _cooldown -= Time.deltaTime;
+            if (_waitTimer > 0f)
+            {
+                _waitTimer -= Time.deltaTime;
+                if (_waitTimer <= 0f) RespawnRandom();
+                return;
+            }
 
-            transform.position += _travelDir * (speed * Time.deltaTime);
+            transform.position += _travelDir * (_speed * Time.deltaTime);
 
             bool passedEnd = _travelDir.z < 0f ? transform.position.z <= endZ : transform.position.z >= endZ;
             if (passedEnd)
             {
-                Vector3 pos = transform.position;
-                pos.z = startZ;
-                transform.position = pos;
+                _waitTimer = Random.Range(respawnDelay * 0.4f, respawnDelay * 1.6f);
+                return;
             }
 
             CheckPlayerHit();
+        }
+
+        private void RespawnRandom()
+        {
+            bool reverse = Random.value < 0.5f;
+            _travelDir = reverse ? Vector3.forward : Vector3.back;
+            _speed = Random.Range(minSpeed, maxSpeed);
+
+            float laneX = Random.Range(minLaneX, maxLaneX);
+            float spawnZ = reverse ? -8f : 76f;
+            if (_player != null)
+            {
+                // 플레이어 근처 22~32m 앞뒤에서 바로 튀어나오도록 보정
+                float pZ = _player.BodyPosition.z;
+                spawnZ = reverse ? Mathf.Max(-8f, pZ - Random.Range(20f, 30f)) : Mathf.Min(76f, pZ + Random.Range(22f, 34f));
+                endZ = reverse ? 78f : -10f;
+            }
+
+            transform.position = new Vector3(laneX, 0f, spawnZ);
+            transform.rotation = Quaternion.LookRotation(_travelDir, Vector3.up);
         }
 
         private void CheckPlayerHit()

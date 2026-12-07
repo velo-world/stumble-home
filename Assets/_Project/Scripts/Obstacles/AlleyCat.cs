@@ -9,14 +9,17 @@ namespace Velo.StumbleHome.Obstacles
     /// </summary>
     public sealed class AlleyCat : MonoBehaviour
     {
-        [Header("추격 · 공격")]
+        [Header("추격 · 도주")]
         [SerializeField, Min(1f)] private float aggroRange = 5.5f;
-        [SerializeField, Min(1f)] private float dashSpeed = 8.2f;
-        [SerializeField, Min(0.5f)] private float hitCooldown = 4.2f;
-        [SerializeField, Min(1f)] private float tripImpulse = 9.5f;
+        [SerializeField, Min(1f)] private float dashSpeed = 8.5f;
+        [SerializeField, Min(1f)] private float fleeSpeed = 12f;
+        [SerializeField, Min(1f)] private float fleeDuration = 2.2f;
+        [SerializeField, Min(1f)] private float tripImpulse = 10.5f;
 
         private Vector3 _homePos;
-        private float _cooldown;
+        private Vector3 _fleeDir;
+        private float _fleeTimer;
+        private bool _fleeing;
         private float _pouncePhase;
         private DrunkPlayerController _player;
 
@@ -29,10 +32,19 @@ namespace Velo.StumbleHome.Obstacles
         private void Update()
         {
             float dt = Time.deltaTime;
-            if (_cooldown > 0f)
+            if (_fleeing)
             {
-                _cooldown -= dt;
-                ReturnHome(dt);
+                _fleeTimer += dt;
+                _pouncePhase += dt * 22f;
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(_fleeDir, Vector3.up), 1f - Mathf.Exp(-14f * dt));
+                Vector3 next = transform.position + _fleeDir * (fleeSpeed * dt);
+                next.y = _homePos.y + Mathf.Abs(Mathf.Sin(_pouncePhase)) * 0.24f;
+                transform.position = next;
+
+                if (_fleeTimer >= fleeDuration)
+                {
+                    Destroy(gameObject);
+                }
                 return;
             }
 
@@ -65,11 +77,16 @@ namespace Velo.StumbleHome.Obstacles
 
             if (dist < 0.72f)
             {
-                _cooldown = hitCooldown;
                 Vector3 shove = dir * tripImpulse + Vector3.up * 3.5f;
                 _player.KnockDown("Tripped by stray cat!", shove);
                 CharacterVisual visual = _player.GetComponentInChildren<CharacterVisual>();
                 if (visual != null) visual.AddPelvisImpulse(shove);
+
+                // 공격 후 골목 안쪽 어둠 속으로 도망쳐 사라진다.
+                float sideSign = transform.position.x >= 0f ? 1f : -1f;
+                _fleeDir = new Vector3(sideSign * 0.85f, 0f, Random.value < 0.5f ? 0.52f : -0.52f).normalized;
+                _fleeing = true;
+                _fleeTimer = 0f;
             }
         }
 
