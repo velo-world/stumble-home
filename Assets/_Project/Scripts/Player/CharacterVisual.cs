@@ -555,7 +555,10 @@ namespace Velo.StumbleHome.Player
             _smoothedBalance = Mathf.Lerp(_smoothedBalance, Mathf.Clamp(Balance, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
 
             float loco = Mathf.Clamp01(Locomotion);
-            _walkCycle += loco * dt * 10.5f;
+            float horizSpeed = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z).magnitude;
+            // 실제 이동 속도에 맞춰 보폭 위상을 진행시켜 발이 바닥에서 미끄러지는 느낌을 줄인다.
+            float cycleRate = loco > 0.05f ? Mathf.Max(4.2f, horizSpeed * 3.8f) : 0f;
+            _walkCycle += cycleRate * dt;
 
             // 1) 관절 스프링 강도 조절 — 취하거나 넘어질수록 흐느적거린다.
             float jointScale = _activeStrength <= 0.01f ? 0.02f : Mathf.Lerp(0.45f, 1f, _activeStrength);
@@ -570,16 +573,17 @@ namespace Velo.StumbleHome.Player
             float standing = (1f - loco) * _activeStrength;
             float urgency = Mathf.Clamp01(IdleUrgency) * standing;
 
-            float swing = Mathf.Sin(_walkCycle) * 52f * loco;
+            float swing = Mathf.Sin(_walkCycle) * 54f * loco;
             float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 22f * (0.25f + urgency);
             float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.2f + _wobbleSeed) * 2f - 1f) * (18f + urgency * 36f) * standing;
             float panicLift = (Mathf.Abs(_smoothedBalance) * 24f + urgency * 34f) * _activeStrength;
             float kickAngle = KickBlend * -84f;
 
+            // 딛는 발(뒤로 가는 다리)은 펴고, 앞으로 내딛는 발은 무릎을 굽혀 들어 올린다.
             Quaternion targetLegL = Quaternion.Euler(swing + shuffle + KickBlend * 18f, 0f, 4f + urgency * 6f);
             Quaternion targetLegR = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), 0f, -4f - urgency * 6f);
-            Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.8f)) * 68f * loco, 0f, 0f);
-            Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(-_walkCycle + 0.8f)) * 68f * loco, 8f, KickBlend), 0f, 0f);
+            Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(-Mathf.Sin(_walkCycle + 0.5f)) * 72f * loco, 0f, 0f);
+            Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.5f)) * 72f * loco, 8f, KickBlend), 0f, 0f);
 
             float pushUpReach = IsGettingUp ? -65f : 0f;
             Quaternion targetArmL = Quaternion.Euler(-swing * 1.1f + armFlail + pushUpReach, 0f, 20f + _smoothedBalance * 22f + panicLift);
@@ -627,13 +631,15 @@ namespace Velo.StumbleHome.Player
                 return;
             }
 
-            // 4) 서 있기 호버 스프링(걸을 땐 상하 반동) + 수직 세우기 토크 + 시선 회전 토크
+            // 4) 서 있기 호버 스프링(발 디딜 때 체중이 실려 살짝 내려앉고 뻗을 때 올라옴) + 수직 세우기 토크 + 시선 회전 토크
+            // stancePhase: 한쪽 발이 바닥을 힘껏 디디는 순간(1), 발 바꾸는 공중 순간(0)
+            float stancePhase = Mathf.Abs(Mathf.Cos(_walkCycle));
             if (_activeGrounded)
             {
-                float walkStepBob = Mathf.Abs(Mathf.Sin(_walkCycle)) * 0.06f * loco;
-                float targetPelvisY = groundY + 0.54f + walkStepBob;
+                float walkStepDip = (stancePhase - 0.5f) * 0.08f * loco;
+                float targetPelvisY = groundY + 0.47f - walkStepDip;
                 float heightError = targetPelvisY - _pelvisBody.position.y;
-                float hoverForce = Mathf.Clamp(heightError * 180f * _activeStrength - _pelvisBody.linearVelocity.y * 20f, -35f, 75f);
+                float hoverForce = Mathf.Clamp(heightError * 175f * _activeStrength - _pelvisBody.linearVelocity.y * 20f, -35f, 75f);
                 _pelvisBody.AddForce(Vector3.up * hoverForce, ForceMode.Acceleration);
             }
 
@@ -641,9 +647,11 @@ namespace Velo.StumbleHome.Player
             float nSide = Mathf.PerlinNoise(_time * 1.9f + _wobbleSeed, 0.31f) * 2f - 1f;
             float nFront = Mathf.PerlinNoise(0.73f, _time * 1.7f + _wobbleSeed) * 2f - 1f;
             float swayAmount = (0.10f + urgency * 0.18f) * (1f - loco * 0.45f);
+            // 왼발/오른발을 번갈아 디딜 때 좌우 체중 이동
+            float stepWeightShift = Mathf.Cos(_walkCycle) * 0.14f * loco;
             Vector3 targetUp = (Vector3.up
-                + leanSide * (_smoothedBalance * 0.24f + nSide * swayAmount)
-                + _desiredFacing * (nFront * swayAmount * 0.5f - 0.06f * loco - KickBlend * 0.25f)).normalized;
+                + leanSide * (_smoothedBalance * 0.24f + nSide * swayAmount + stepWeightShift)
+                + _desiredFacing * (nFront * swayAmount * 0.5f - 0.04f * loco - KickBlend * 0.25f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
             _pelvisBody.AddTorque(uprightAxis * (260f * _activeStrength) - _pelvisBody.angularVelocity * 18f, ForceMode.Acceleration);
@@ -651,14 +659,16 @@ namespace Velo.StumbleHome.Player
             Vector3 currentFwd = Vector3.ProjectOnPlane(_pelvisBody.transform.forward, Vector3.up);
             if (currentFwd.sqrMagnitude > 0.001f)
             {
-                float walkTwist = Mathf.Sin(_walkCycle) * 12f * loco;
+                float walkTwist = Mathf.Sin(_walkCycle) * 14f * loco;
                 float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist;
                 _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 95f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
 
-            // 5) 수평 이동 힘
+            // 5) 발 디딤에 맞춘 추진력: 발이 땅을 딛고 미는 순간에 추진력이 65% 더 실린다.
+            float stepPushScale = loco > 0.05f ? Mathf.Lerp(0.45f, 1.45f, stancePhase) : 1f;
+            Vector3 steppedDesiredVel = _desiredVelocity * stepPushScale;
             Vector3 currentHoriz = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z);
-            Vector3 velocityDiff = _desiredVelocity - currentHoriz;
+            Vector3 velocityDiff = steppedDesiredVel - currentHoriz;
             _pelvisBody.AddForce(velocityDiff * _activeMoveAccel, ForceMode.Acceleration);
         }
 
