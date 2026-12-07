@@ -754,6 +754,20 @@ namespace Velo.StumbleHome.Player
             _balance = 0f;
         }
 
+        public void EndRound(bool success, string reason)
+        {
+            if (_state == MotionState.RoundOver) return;
+            _state = MotionState.RoundOver;
+            _grabAnchor = null;
+            _idleTimer = 0f;
+            if (!success && visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.SetActiveControl(Vector3.zero, BodyForward, 0f, 0f);
+            }
+            if (!success) Fell?.Invoke(reason);
+            if (logStateChanges) Debug.Log($"[DrunkPlayer] Round over ({(success ? "win" : "fail")}): {reason}", this);
+        }
+
         private void HandleTimerExpired()
         {
             _state = MotionState.RoundOver;
