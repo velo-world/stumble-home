@@ -131,8 +131,7 @@ namespace Velo.StumbleHome.UI
         {
             string[] lines =
             {
-                "W/S   walk        A/D   counter-steer",
-                "SPACE balance (hold)",
+                "WASD  move/steer  SPACE balance (hold)",
                 "SHIFT sprint      E   grab pole",
                 "LMB   punch       Q   throw up",
                 "1  drink         2   sober pill",

@@ -14,16 +14,16 @@ namespace Velo.StumbleHome.Core
         [SerializeField] private DrunkMeter drunkMeter;
 
         [Header("위치")]
-        [SerializeField, Min(0.1f)] private float distance = 3.8f;
-        [SerializeField] private float heightOffset = 1.45f;
-        [SerializeField] private float lookAtHeight = 1.15f;
+        [SerializeField, Min(0.1f)] private float distance = 4.8f;
+        [SerializeField] private float heightOffset = 1.85f;
+        [SerializeField] private float lookAtHeight = 1.0f;
         [SerializeField, Min(0.1f)] private float followSharpness = 14f;
 
         [Header("시점")]
         [Tooltip("픽셀당 회전 각도(도).")]
         [SerializeField, Min(0.01f)] private float mouseSensitivity = 0.22f;
-        [SerializeField] private float pitchMin = -30f;
-        [SerializeField] private float pitchMax = 65f;
+        [SerializeField] private float pitchMin = -15f;
+        [SerializeField] private float pitchMax = 70f;
         [SerializeField] private bool lockCursor = true;
 
         [Header("취기 연출")]
@@ -31,7 +31,7 @@ namespace Velo.StumbleHome.Core
         [SerializeField, Min(0.1f)] private float rollSharpness = 3.5f;
 
         private float _yaw;
-        private float _pitch = 12f;
+        private float _pitch = 26f;
         private float _smoothedRoll;
 
         public Transform Target => target;

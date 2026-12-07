@@ -248,8 +248,8 @@ namespace Velo.StumbleHome.Player
             bool grabbing = _grabAnchor != null;
 
             float moveAxis = vulnerable ? 0f : StumbleInput.MoveAxis;
-            float counter = vulnerable ? 0f : StumbleInput.CounterAxis;
-            bool sprinting = !vulnerable && StumbleInput.SprintHeld && Mathf.Abs(moveAxis) > 0.1f;
+            float strafeAxis = vulnerable ? 0f : StumbleInput.CounterAxis;
+            bool sprinting = !vulnerable && StumbleInput.SprintHeld && (Mathf.Abs(moveAxis) > 0.1f || Mathf.Abs(strafeAxis) > 0.1f);
 
             // 1) 중심 흐트러짐 — 계속 걸어야 안 넘어진다.
             float noise = Mathf.PerlinNoise(Time.time * swaySpeed, 0.37f) * 2f - 1f;
@@ -260,8 +260,11 @@ namespace Velo.StumbleHome.Player
 
             _balance += drift * dt;
 
-            // 2) 카운터 스티어링: 몸이 쏠린 반대쪽으로 A/D, 마우스 미세 보정
-            _balance += counter * counterSpeed * dt;
+            // 2) 카운터 스티어링: 몸이 쏠린 반대쪽으로 A/D를 누르면 중심을 0으로 되돌린다(걷기만으로 넘어지지 않게 0을 넘기지는 않음).
+            if (_balance * strafeAxis < 0f)
+            {
+                _balance = Mathf.MoveTowards(_balance, 0f, counterSpeed * dt);
+            }
             _balance += StumbleInput.MouseDelta.x * mouseCounterStrength;
             _balance = Mathf.Clamp(_balance, -1f, 1f);
 
@@ -274,7 +277,7 @@ namespace Velo.StumbleHome.Player
 
             // 3) 가만히 서 있으면 1.5초 뒤 넘어짐 (Space로 버티는 시간 연장, E로 잡으면 면제)
             GetCameraBasis(out Vector3 forward, out Vector3 right);
-            bool idle = Mathf.Abs(moveAxis) < 0.1f && !grabbing;
+            bool idle = Mathf.Abs(moveAxis) < 0.1f && Mathf.Abs(strafeAxis) < 0.1f && !grabbing;
 
             if (idle && !grabbing)
             {
@@ -291,12 +294,14 @@ namespace Velo.StumbleHome.Player
                 _idleTimer = 0f;
             }
 
-            // 4) 이동 — WASD는 카메라 기준, 쏠림은 옆으로 밀린다.
+            // 4) 이동 — WASD는 카메라 기준으로 전후좌우 방향 전환·이동, 쏠림은 옆으로 밀린다.
             float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
             if (drunkMeter != null) speed *= drunkMeter.MoveSpeedMultiplier;
             if (grabbing) speed *= 0.4f;
 
-            Vector3 targetVelocity = forward * (moveAxis * speed) + right * (_balance * lateralDriftSpeed * Mathf.Max(0.15f, stagger));
+            Vector3 moveDir = forward * moveAxis + right * strafeAxis;
+            if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
+            Vector3 targetVelocity = moveDir * speed + right * (_balance * lateralDriftSpeed * Mathf.Max(0.15f, stagger));
 
             if (_grabAnchor != null)
             {
@@ -329,9 +334,10 @@ namespace Velo.StumbleHome.Player
             _stateTimer += dt;
 
             // 넘어진 채로도 기어가기는 가능하다(GDD 4.4) — 경찰 시야에 덜 띄는 전략.
-            float crawl = StumbleInput.MoveAxis * walkSpeed * crawlSpeedFactor;
-            GetCameraBasis(out Vector3 forward, out _);
-            Vector3 target = forward * crawl;
+            Vector2 crawlInput = new Vector2(StumbleInput.CounterAxis, StumbleInput.MoveAxis);
+            if (crawlInput.sqrMagnitude > 1f) crawlInput.Normalize();
+            GetCameraBasis(out Vector3 forward, out Vector3 right);
+            Vector3 target = (forward * crawlInput.y + right * crawlInput.x) * (walkSpeed * crawlSpeedFactor);
             _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, target, 1f - Mathf.Exp(-4f * dt));
             ApplyGravityAndMove(dt);
 
