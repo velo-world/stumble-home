@@ -1,0 +1,582 @@
+using System;
+using UnityEngine;
+using Velo.StumbleHome.Core;
+
+namespace Velo.StumbleHome.Player
+{
+    /// <summary>
+    /// 취중귀가 조작 프로토타입. 기획 v0.2 4.2~4.5.
+    /// CharacterController + 절차적 상체 기울기만 쓴다(풀 래그돌 금지 — 네트워크 동기화와 복구가 지옥이 된다).
+    /// 입력은 StumbleInput을 거치므로 Input System / Legacy 어느 설정에서도 동작한다.
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    [DisallowMultipleComponent]
+    public sealed class DrunkPlayerController : MonoBehaviour, IPunchable
+    {
+        public enum MotionState
+        {
+            Walking,
+            Falling,
+            GettingUp,
+            Stunned,
+            RoundOver
+        }
+
+        [Header("참조")]
+        [Tooltip("비우면 같은 오브젝트에서 찾는다.")]
+        [SerializeField] private DrunkMeter drunkMeter;
+        [Tooltip("라운드 제한시간. 비워도 동작한다.")]
+        [SerializeField] private GameTimer gameTimer;
+        [Tooltip("이동 기준 카메라. 비우면 Camera.main을 쓴다.")]
+        [SerializeField] private Transform cameraTransform;
+        [Tooltip("캐릭터 비주얼(프리미티브 조립). 비우면 자식에서 찾는다.")]
+        [SerializeField] private CharacterVisual visual;
+
+        [Header("이동")]
+        [SerializeField, Min(0f)] private float walkSpeed = 2.3f;
+        [SerializeField, Min(0f)] private float sprintMultiplier = 1.8f;
+        [SerializeField, Min(0.1f)] private float acceleration = 9f;
+        [SerializeField, Min(0f)] private float turnSpeed = 540f;
+        [SerializeField] private float gravity = -22f;
+
+        [Header("중심 · 비틀거림")]
+        [Tooltip("가만히 서 있을 때 넘어지기까지 걸리는 시간(초). 자전거 원리.")]
+        [SerializeField, Min(0.1f)] private float idleFallDelay = 1.5f;
+        [SerializeField, Min(0f)] private float swaySpeed = 1f;
+        [Tooltip("중심이 한쪽으로 흐트러지는 속도(1/초).")]
+        [SerializeField, Min(0f)] private float driftSpeed = 1f;
+        [Tooltip("A/D로 되돌리는 속도(1/초).")]
+        [SerializeField, Min(0f)] private float counterSpeed = 1.1f;
+        [Tooltip("마우스 이동 1px당 중심 보정량.")]
+        [SerializeField, Min(0f)] private float mouseCounterStrength = 0.0008f;
+        [Tooltip("중심이 흐트러질 때 옆으로 밀리는 속도(m/s).")]
+        [SerializeField, Min(0f)] private float lateralDriftSpeed = 1.5f;
+        [SerializeField, Min(0.1f)] private float fallThreshold = 0.92f;
+        [Tooltip("Space 중심 잡을 때 흔들림 배율.")]
+        [SerializeField, Range(0.05f, 1f)] private float centerSwayFactor = 0.3f;
+        [Tooltip("Space 중심 잡을 때 서 있어도 버티는 시간 배율.")]
+        [SerializeField, Min(1f)] private float centerIdleMultiplier = 3f;
+        [Tooltip("달릴 때 흔들림 증가 배율.")]
+        [SerializeField, Min(1f)] private float sprintSwayMultiplier = 1.3f;
+
+        [Header("넘어짐")]
+        [SerializeField, Min(0.1f)] private float fallDuration = 1.6f;
+        [SerializeField, Min(0.05f)] private float getUpDuration = 0.6f;
+        [Tooltip("기어가기 속도 배율.")]
+        [SerializeField, Range(0.1f, 1f)] private float crawlSpeedFactor = 0.4f;
+
+        [Tooltip("Play 시작 직후 넘어지지 않고 버티는 유예 시간(초). 이후 정지 판정은 idleFallDelay를 따른다.")]
+        [SerializeField, Min(0f)] private float startGraceSeconds = 2.5f;
+
+        [Header("때리기")]
+        [SerializeField, Min(0f)] private float punchCooldown = 5f;
+        [SerializeField, Min(0f)] private float punchRange = 1.3f;
+        [SerializeField, Min(0f)] private float punchRadius = 0.55f;
+        [SerializeField, Min(0f)] private float punchForce = 9f;
+        [SerializeField, Min(0f)] private float punchAmount = 12f;
+        [SerializeField, Min(0f)] private float punchSpinDegrees = 360f;
+        [SerializeField, Min(0.05f)] private float punchSpinDuration = 0.45f;
+        [Tooltip("때린 본인이 반작용으로 넘어질 확률(멀쩡할 때).")]
+        [SerializeField, Range(0f, 1f)] private float punchSelfFallChance = 0.2f;
+        [Tooltip("때린 본인이 반작용으로 넘어질 확률(만취).")]
+        [SerializeField, Range(0f, 1f)] private float punchSelfFallChanceAtMaxDrunk = 0.65f;
+        [SerializeField] private LayerMask punchMask = ~0;
+
+        [Header("잡기")]
+        [SerializeField, Min(0f)] private float grabRange = 1.6f;
+        [SerializeField] private LayerMask grabMask = ~0;
+        [Tooltip("붙잡고 있을 때 흔들림 배율.")]
+        [SerializeField, Range(0.05f, 1f)] private float grabSwayFactor = 0.35f;
+
+        [Header("디버그")]
+        [SerializeField] private bool logStateChanges;
+
+        /// <summary>넘어졌을 때 사유와 함께 호출(UI 토스트용).</summary>
+        public event Action<string> Fell;
+
+        /// <summary>다시 일어섰을 때 호출.</summary>
+        public event Action GotUp;
+
+        /// <summary>때리기 실행 시 대상 적중 여부와 함께 호출.</summary>
+        public event Action<bool> Punched;
+
+        public MotionState CurrentState => _state;
+        public bool IsFalling => _state == MotionState.Falling;
+        public bool IsRoundOver => _state == MotionState.RoundOver;
+        public DrunkMeter Meter => drunkMeter;
+        public GameTimer Timer => gameTimer;
+
+        /// <summary>-1(왼쪽) ~ 1(오른쪽) 중심 쏠림.</summary>
+        public float Balance => _balance;
+
+        public float PunchCooldownRemaining => _punchCooldownRemaining;
+        public float PunchCooldownRatio => punchCooldown <= 0f ? 1f : 1f - Mathf.Clamp01(_punchCooldownRemaining / punchCooldown);
+        public string LastFallReason => _lastFallReason;
+        public float TimeSinceLastFall => Time.time - _lastFallTime;
+        public int FallCount => _fallCount;
+
+        private CharacterController _controller;
+        private float _standHeight;
+        private Vector3 _standCenter;
+
+        private MotionState _state = MotionState.Walking;
+        private float _stateTimer;
+        private float _idleTimer;
+        private float _balance;
+        private Vector3 _horizontalVelocity;
+        private float _verticalVelocity;
+        private float _punchCooldownRemaining;
+        private float _spinTimer;
+        private bool _spinActive;
+        private float _pendingSelfFall;
+        private float _stunRemaining;
+        private Transform _grabAnchor;
+        private Vector3 _spawnPoint;
+        private bool _spawnCaptured;
+
+        private string _lastFallReason = string.Empty;
+        private float _lastFallTime = -99f;
+        private int _fallCount;
+
+        private void Awake()
+        {
+            _controller = GetComponent<CharacterController>();
+            _standHeight = _controller.height;
+            _standCenter = _controller.center;
+
+            if (drunkMeter == null) drunkMeter = GetComponent<DrunkMeter>();
+            if (visual == null) visual = GetComponentInChildren<CharacterVisual>();
+        }
+
+        private void Start()
+        {
+            if (!_spawnCaptured)
+            {
+                _spawnPoint = transform.position;
+                _spawnCaptured = true;
+            }
+
+            _idleTimer = -startGraceSeconds;
+        }
+
+        private void OnEnable()
+        {
+            if (gameTimer != null) gameTimer.Expired += HandleTimerExpired;
+        }
+
+        private void OnDisable()
+        {
+            if (gameTimer != null) gameTimer.Expired -= HandleTimerExpired;
+        }
+
+        /// <summary>프로토타입 부트스트랩이 런타임에 배선할 때 사용한다.</summary>
+        public void Configure(DrunkMeter meter, GameTimer timer, Transform cameraRef, CharacterVisual visualRef, Vector3 spawn)
+        {
+            if (gameTimer != null) gameTimer.Expired -= HandleTimerExpired;
+
+            drunkMeter = meter;
+            gameTimer = timer;
+            if (cameraRef != null) cameraTransform = cameraRef;
+            if (visualRef != null) visual = visualRef;
+            _spawnPoint = spawn;
+            _spawnCaptured = true;
+
+            if (gameTimer != null) gameTimer.Expired += HandleTimerExpired;
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            TickTimers(dt);
+
+            if (StumbleInput.DrinkPressed && drunkMeter != null) drunkMeter.Drink();
+            if (StumbleInput.SoberPillPressed && drunkMeter != null) drunkMeter.ConsumeSoberPill();
+
+            switch (_state)
+            {
+                case MotionState.RoundOver:
+                    _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-6f * dt));
+                    ApplyGravityAndMove(dt);
+                    break;
+                case MotionState.Falling:
+                    TickFalling(dt);
+                    break;
+                case MotionState.GettingUp:
+                    TickGettingUp(dt);
+                    break;
+                case MotionState.Stunned:
+                    TickStunned(dt);
+                    break;
+                default:
+                    TickWalking(dt);
+                    break;
+            }
+
+            UpdateVisual();
+            RespawnIfOutOfBounds();
+        }
+
+        private void TickTimers(float dt)
+        {
+            if (_punchCooldownRemaining > 0f) _punchCooldownRemaining = Mathf.Max(0f, _punchCooldownRemaining - dt);
+
+            if (_spinActive)
+            {
+                _spinTimer -= dt;
+                if (_spinTimer <= 0f)
+                {
+                    _spinTimer = 0f;
+                    _spinActive = false;
+                }
+            }
+
+            if (_pendingSelfFall > 0f)
+            {
+                _pendingSelfFall -= dt;
+                if (_pendingSelfFall <= 0f) KnockDown("Punch recoil - went spinning");
+            }
+        }
+
+        private void TickWalking(float dt)
+        {
+            float stagger = SwayScale;
+            bool centering = StumbleInput.CenterHeld;
+            bool grabInput = StumbleInput.GrabHeld;
+            bool vulnerable = drunkMeter != null && drunkMeter.IsVulnerable;
+
+            UpdateGrab(grabInput && !vulnerable);
+            bool grabbing = _grabAnchor != null;
+
+            float moveAxis = vulnerable ? 0f : StumbleInput.MoveAxis;
+            float counter = vulnerable ? 0f : StumbleInput.CounterAxis;
+            bool sprinting = !vulnerable && StumbleInput.SprintHeld && Mathf.Abs(moveAxis) > 0.1f;
+
+            // 1) 중심 흐트러짐 — 계속 걸어야 안 넘어진다.
+            float noise = Mathf.PerlinNoise(Time.time * swaySpeed, 0.37f) * 2f - 1f;
+            float drift = noise * driftSpeed * stagger;
+            if (centering) drift *= centerSwayFactor;
+            if (grabbing) drift *= grabSwayFactor;
+            if (sprinting) drift *= sprintSwayMultiplier;
+
+            _balance += drift * dt;
+
+            // 2) 카운터 스티어링: 몸이 쏠린 반대쪽으로 A/D, 마우스 미세 보정
+            _balance += counter * counterSpeed * dt;
+            _balance += StumbleInput.MouseDelta.x * mouseCounterStrength;
+            _balance = Mathf.Clamp(_balance, -1f, 1f);
+
+            float threshold = fallThreshold * (centering ? 1.15f : 1f);
+            if (Mathf.Abs(_balance) >= threshold && !grabbing)
+            {
+                KnockDown(_balance > 0f ? "Swayed right" : "Swayed left");
+                return;
+            }
+
+            // 3) 가만히 서 있으면 1.5초 뒤 넘어짐 (Space로 버티는 시간 연장, E로 잡으면 면제)
+            GetCameraBasis(out Vector3 forward, out Vector3 right);
+            bool idle = Mathf.Abs(moveAxis) < 0.1f && !grabbing;
+
+            if (idle && !grabbing)
+            {
+                float idleRate = centering ? 1f / Mathf.Max(1f, centerIdleMultiplier) : 1f;
+                _idleTimer += dt * idleRate;
+                if (_idleTimer >= idleFallDelay)
+                {
+                    KnockDown("Stood still - lost balance");
+                    return;
+                }
+            }
+            else
+            {
+                _idleTimer = 0f;
+            }
+
+            // 4) 이동 — WASD는 카메라 기준, 쏠림은 옆으로 밀린다.
+            float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
+            if (drunkMeter != null) speed *= drunkMeter.MoveSpeedMultiplier;
+            if (grabbing) speed *= 0.4f;
+
+            Vector3 targetVelocity = forward * (moveAxis * speed) + right * (_balance * lateralDriftSpeed * Mathf.Max(0.15f, stagger));
+
+            if (_grabAnchor != null)
+            {
+                Vector3 toAnchor = _grabAnchor.position - transform.position;
+                toAnchor.y = 0f;
+                float distance = toAnchor.magnitude;
+                if (distance > 0.01f)
+                {
+                    float pull = Mathf.Clamp(distance - 1.1f, 0f, 1.5f);
+                    targetVelocity += toAnchor.normalized * (pull * 2f);
+                }
+            }
+
+            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, targetVelocity, 1f - Mathf.Exp(-acceleration * dt));
+
+            Vector3 face = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z);
+            if (face.sqrMagnitude > 0.02f)
+            {
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face.normalized, Vector3.up), turnSpeed * dt);
+            }
+
+            if (!vulnerable && StumbleInput.PunchPressed) TryPunch();
+            if (!vulnerable && StumbleInput.ThrowUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
+
+            ApplyGravityAndMove(dt);
+        }
+
+        private void TickFalling(float dt)
+        {
+            _stateTimer += dt;
+
+            // 넘어진 채로도 기어가기는 가능하다(GDD 4.4) — 경찰 시야에 덜 띄는 전략.
+            float crawl = StumbleInput.MoveAxis * walkSpeed * crawlSpeedFactor;
+            GetCameraBasis(out Vector3 forward, out _);
+            Vector3 target = forward * crawl;
+            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, target, 1f - Mathf.Exp(-4f * dt));
+            ApplyGravityAndMove(dt);
+
+            if (_stateTimer >= fallDuration) BeginGetUp();
+        }
+
+        private void BeginGetUp()
+        {
+            _state = MotionState.GettingUp;
+            _stateTimer = 0f;
+        }
+
+        private void TickGettingUp(float dt)
+        {
+            _stateTimer += dt;
+            float t = Mathf.Clamp01(_stateTimer / Mathf.Max(0.01f, getUpDuration));
+
+            _controller.height = Mathf.Lerp(_standHeight * 0.45f, _standHeight, t);
+            _controller.center = new Vector3(_standCenter.x, _controller.height * 0.5f, _standCenter.z);
+
+            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-5f * dt));
+            ApplyGravityAndMove(dt);
+
+            if (t >= 1f)
+            {
+                _state = MotionState.Walking;
+                _stateTimer = 0f;
+                _idleTimer = 0f;
+                _balance = 0f;
+                GotUp?.Invoke();
+            }
+        }
+
+        private void TickStunned(float dt)
+        {
+            _stunRemaining -= dt;
+            _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, Vector3.zero, 1f - Mathf.Exp(-8f * dt));
+            ApplyGravityAndMove(dt);
+
+            if (_stunRemaining <= 0f)
+            {
+                _state = MotionState.Walking;
+                _stateTimer = 0f;
+            }
+        }
+
+        private void ApplyGravityAndMove(float dt)
+        {
+            if (_controller.isGrounded && _verticalVelocity < 0f) _verticalVelocity = -2f;
+            _verticalVelocity += gravity * dt;
+            _controller.Move((_horizontalVelocity + Vector3.up * _verticalVelocity) * dt);
+        }
+
+        /// <summary>넘어진다. 사유는 UI에 표시된다.</summary>
+        public void KnockDown(string reason)
+        {
+            if (_state == MotionState.Falling || _state == MotionState.RoundOver) return;
+
+            _state = MotionState.Falling;
+            _stateTimer = 0f;
+            _idleTimer = 0f;
+            _balance = 0f;
+            _pendingSelfFall = 0f;
+            _grabAnchor = null;
+            _horizontalVelocity *= 0.2f;
+
+            _controller.height = _standHeight * 0.45f;
+            _controller.center = new Vector3(_standCenter.x, _controller.height * 0.5f, _standCenter.z);
+
+            _lastFallReason = reason;
+            _lastFallTime = Time.time;
+            _fallCount++;
+
+            Fell?.Invoke(reason);
+            if (logStateChanges) Debug.Log($"[DrunkPlayer] Fell: {reason}", this);
+        }
+
+        /// <summary>팀원이 일으켜 줄 때. 지금은 기상 시간을 그대로 쓰고, Phase 2에서 0.5초 부축으로 확장한다.</summary>
+        public void ReviveByTeammate()
+        {
+            if (_state != MotionState.Falling) return;
+            BeginGetUp();
+        }
+
+        /// <summary>테이저건 등 감전. Phase 3 훅.</summary>
+        public void ApplyStun(float seconds)
+        {
+            if (seconds <= 0f || _state == MotionState.RoundOver) return;
+            _stunRemaining = seconds;
+            _state = MotionState.Stunned;
+            _stateTimer = 0f;
+            _grabAnchor = null;
+        }
+
+        /// <summary>밀치기/차량 충돌 등 외부 힘. Phase 3 훅.</summary>
+        public void AddShove(Vector3 impulse)
+        {
+            _horizontalVelocity += new Vector3(impulse.x, 0f, impulse.z) * 0.35f;
+            _verticalVelocity = Mathf.Max(_verticalVelocity, impulse.y * 0.2f);
+        }
+
+        void IPunchable.ReceivePunch(Vector3 impulse, Vector3 hitPoint, GameObject source, float amount)
+        {
+            AddShove(impulse);
+            KnockDown("Knocked down by a punch");
+        }
+
+        private void TryPunch()
+        {
+            if (_punchCooldownRemaining > 0f) return;
+
+            _punchCooldownRemaining = punchCooldown;
+            _spinTimer = punchSpinDuration;
+            _spinActive = true;
+
+            Vector3 chest = transform.position + Vector3.up * 1.0f;
+            Vector3 center = chest + transform.forward * (punchRange * 0.5f);
+            Collider[] hits = Physics.OverlapSphere(center, punchRadius + punchRange * 0.35f, punchMask, QueryTriggerInteraction.Ignore);
+
+            bool hitSomething = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider hit = hits[i];
+                if (hit.transform.IsChildOf(transform)) continue;
+
+                Vector3 hitPoint = hit.ClosestPoint(center);
+                Vector3 direction = hitPoint - chest;
+                if (direction.sqrMagnitude < 0.0001f) direction = transform.forward;
+                direction.y = Mathf.Max(direction.y, 0.2f);
+                Vector3 impulse = direction.normalized * punchForce;
+
+                IPunchable punchable = hit.GetComponentInParent<IPunchable>();
+                if (punchable != null && !ReferenceEquals(punchable, this))
+                {
+                    punchable.ReceivePunch(impulse, hitPoint, gameObject, punchAmount);
+                    hitSomething = true;
+                    continue;
+                }
+
+                Rigidbody body = hit.attachedRigidbody;
+                if (body != null && !body.isKinematic)
+                {
+                    body.AddForceAtPosition(impulse, hitPoint, ForceMode.Impulse);
+                    hitSomething = true;
+                }
+            }
+
+            Punched?.Invoke(hitSomething);
+
+            // 원심력 반작용 — 때린 본인도 360도 돌며 넘어질 수 있다.
+            float selfFallChance = Mathf.Lerp(punchSelfFallChance, punchSelfFallChanceAtMaxDrunk, SwayScale);
+            if (UnityEngine.Random.value < selfFallChance) _pendingSelfFall = punchSpinDuration * 0.7f;
+        }
+
+        private void UpdateGrab(bool wantsGrab)
+        {
+            if (!wantsGrab)
+            {
+                _grabAnchor = null;
+                return;
+            }
+
+            if (_grabAnchor != null) return;
+
+            Vector3 origin = transform.position + Vector3.up * 1.0f + transform.forward * 0.2f;
+            if (!Physics.SphereCast(origin, 0.3f, transform.forward, out RaycastHit hit, grabRange, grabMask, QueryTriggerInteraction.Ignore)) return;
+            if (hit.collider.transform.IsChildOf(transform)) return;
+
+            IGrabbable grabbable = hit.collider.GetComponentInParent<IGrabbable>();
+            _grabAnchor = grabbable != null ? grabbable.GrabPoint : hit.collider.transform;
+        }
+
+        private void GetCameraBasis(out Vector3 forward, out Vector3 right)
+        {
+            Transform cam = cameraTransform;
+            if (cam == null && Camera.main != null) cam = Camera.main.transform;
+
+            if (cam == null)
+            {
+                forward = transform.forward;
+                right = transform.right;
+                return;
+            }
+
+            forward = cam.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f) forward = transform.forward;
+            forward.Normalize();
+
+            right = cam.right;
+            right.y = 0f;
+            right.Normalize();
+        }
+
+        private float SwayScale => drunkMeter != null ? drunkMeter.SwayScale : 0.45f;
+
+        private void UpdateVisual()
+        {
+            if (visual == null) return;
+
+            float fallBlend;
+            if (_state == MotionState.Falling)
+                fallBlend = Mathf.Clamp01(_stateTimer / Mathf.Max(0.15f, fallDuration * 0.45f));
+            else if (_state == MotionState.GettingUp)
+                fallBlend = 1f - Mathf.Clamp01(_stateTimer / Mathf.Max(0.01f, getUpDuration));
+            else
+                fallBlend = 0f;
+
+            visual.Balance = _balance;
+            visual.FallBlend = fallBlend;
+            visual.Locomotion = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier);
+            visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
+            visual.Stun = _state == MotionState.Stunned;
+            visual.ThrowUp = drunkMeter != null && drunkMeter.IsVulnerable;
+        }
+
+        private void RespawnIfOutOfBounds()
+        {
+            if (transform.position.y > -8f) return;
+
+            _controller.enabled = false;
+            transform.position = _spawnPoint + Vector3.up * 0.2f;
+            transform.rotation = Quaternion.identity;
+            _controller.enabled = true;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+            _state = MotionState.Walking;
+            _balance = 0f;
+        }
+
+        private void HandleTimerExpired()
+        {
+            _state = MotionState.RoundOver;
+            _grabAnchor = null;
+            _idleTimer = 0f;
+            if (logStateChanges) Debug.Log("[DrunkPlayer] Round over - the door is locked", this);
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            Gizmos.color = new Color(1f, 0.4f, 0.2f, 0.35f);
+            Vector3 chest = transform.position + Vector3.up * 1.0f;
+            Gizmos.DrawWireSphere(chest + transform.forward * (punchRange * 0.5f), punchRadius + punchRange * 0.35f);
+            Gizmos.color = new Color(0.2f, 0.9f, 0.6f, 0.5f);
+            Gizmos.DrawRay(chest + transform.forward * 0.2f, transform.forward * grabRange);
+        }
+    }
+}

@@ -1,0 +1,272 @@
+using UnityEngine;
+using Velo.StumbleHome.Core;
+using Velo.StumbleHome.Obstacles;
+using Velo.StumbleHome.Player;
+
+namespace Velo.StumbleHome.UI
+{
+    /// <summary>
+    /// Phase 1 프로토타입 HUD. IMGUI(OnGUI)만 쓰므로 Canvas·폰트 에셋 없이 즉시 뜬다.
+    /// 폰트 누락(한글 두부) 문제를 피하려고 화면 문구는 ASCII 영문으로 둔다.
+    /// 출시 UI는 uGUI/UI Toolkit으로 새로 만든다.
+    /// </summary>
+    public sealed class PrototypeHUD : MonoBehaviour
+    {
+        [SerializeField] private DrunkPlayerController player;
+        [SerializeField] private GameTimer timer;
+        [SerializeField] private Transform homeMarker;
+
+        private static readonly Color PanelColor = new Color(0.04f, 0.05f, 0.07f, 0.66f);
+        private static readonly Color AccentColor = new Color(0.13f, 0.77f, 0.37f);
+        private static readonly Color WarnColor = new Color(0.98f, 0.75f, 0.18f);
+        private static readonly Color DangerColor = new Color(0.92f, 0.26f, 0.26f);
+        private static readonly Color DimColor = new Color(0.72f, 0.78f, 0.86f);
+
+        private GUIStyle _title;
+        private GUIStyle _label;
+        private GUIStyle _small;
+        private GUIStyle _time;
+        private GUIStyle _center;
+        private GUIStyle _huge;
+        private bool _stylesReady;
+
+        public void Configure(DrunkPlayerController playerRef, GameTimer timerRef, Transform homeRef)
+        {
+            player = playerRef;
+            timer = timerRef;
+            homeMarker = homeRef;
+        }
+
+        private void OnGUI()
+        {
+            if (player == null) return;
+
+            float scale = Mathf.Clamp(Screen.height / 900f, 0.8f, 2f);
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+            float width = Screen.width / scale;
+            float height = Screen.height / scale;
+
+            if (!_stylesReady) BuildStyles();
+
+            DrawStatusPanel();
+            DrawTimer(width);
+            DrawObjectives(width);
+            DrawControls(height);
+            DrawStateMessage(width, height);
+            DrawFallToast(width, height);
+
+            if (player.IsRoundOver) DrawRoundOver(width, height);
+        }
+
+        private void DrawStatusPanel()
+        {
+            Rect panel = new Rect(16f, 16f, 300f, 118f);
+            DrawRect(panel, PanelColor);
+
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 8f, 280f, 22f), "STUMBLE HOME  /  PHASE 1", _title);
+
+            DrunkMeter meter = player.Meter;
+            float bac = meter != null ? meter.Bac : 0f;
+            string stage = meter != null ? StageLabel(meter.CurrentStage) : "N/A";
+
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 170f, 20f), $"BAC {bac:0}", _label);
+            GUI.Label(new Rect(panel.x + 150f, panel.y + 34f, 140f, 20f), stage, _small);
+
+            Rect bacBar = new Rect(panel.x + 14f, panel.y + 58f, 272f, 12f);
+            Color bacColor = meter != null && meter.IsSoberBuffActive ? AccentColor : (bac >= 80f ? DangerColor : bac >= 60f ? WarnColor : new Color(0.55f, 0.45f, 0.9f));
+            DrawBar(bacBar, bac / 100f, bacColor, new Color(1f, 1f, 1f, 0.12f));
+
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 74f, 160f, 20f), "BALANCE", _small);
+            Rect balanceBar = new Rect(panel.x + 14f, panel.y + 94f, 272f, 8f);
+            DrawRect(balanceBar, new Color(1f, 1f, 1f, 0.12f));
+            float center = balanceBar.x + balanceBar.width * 0.5f;
+            float half = balanceBar.width * 0.5f;
+            float balance = Mathf.Clamp(player.Balance, -1f, 1f);
+            Color balanceColor = Mathf.Abs(balance) > 0.7f ? DangerColor : AccentColor;
+            if (balance >= 0f) DrawRect(new Rect(center, balanceBar.y, half * balance, balanceBar.height), balanceColor);
+            else DrawRect(new Rect(center + half * balance, balanceBar.y, -half * balance, balanceBar.height), balanceColor);
+            DrawRect(new Rect(center - 1f, balanceBar.y - 2f, 2f, balanceBar.height + 4f), new Color(1f, 1f, 1f, 0.55f));
+        }
+
+        private void DrawTimer(float width)
+        {
+            string text = timer != null ? timer.Formatted : "--:--";
+            Color color = DimColor;
+            if (timer != null && timer.Remaining <= 60f) color = DangerColor;
+            else if (timer != null && timer.Remaining <= 120f) color = WarnColor;
+
+            _time.normal.textColor = color;
+            GUI.Label(new Rect(width * 0.5f - 150f, 14f, 300f, 52f), text, _time);
+        }
+
+        private void DrawObjectives(float width)
+        {
+            Rect panel = new Rect(width - 236f, 16f, 220f, 118f);
+            DrawRect(panel, PanelColor);
+
+            float distance = homeMarker != null ? Vector3.Distance(player.transform.position, homeMarker.position) : 0f;
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 8f, 200f, 22f), $"HOME  {distance:0} m", _label);
+
+            if (player.Meter != null && player.Meter.IsSoberBuffActive)
+            {
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 200f, 20f), $"SOBER PILL  {player.Meter.SoberBuffRemaining:0.0}s", _small);
+            }
+            else if (player.Meter != null && player.Meter.IsVulnerable)
+            {
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 200f, 20f), "VULNERABLE", _small);
+            }
+            else
+            {
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 200f, 20f), player.PunchCooldownRemaining > 0f
+                    ? $"PUNCH  {player.PunchCooldownRemaining:0.0}s"
+                    : "PUNCH  READY", _small);
+            }
+
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 58f, 200f, 20f), $"HITS  {PrototypeDummy.TotalHits}", _small);
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 80f, 200f, 20f), $"FALLS  {player.FallCount}", _small);
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 100f, 200f, 18f), timer != null && timer.IsExpired ? "DOOR LOCKED" : "GET HOME", _small);
+        }
+
+        private void DrawControls(float height)
+        {
+            string[] lines =
+            {
+                "W/S   walk        A/D   counter-steer",
+                "SPACE balance (hold)",
+                "SHIFT sprint      E   grab pole",
+                "LMB   punch       Q   throw up",
+                "1  drink         2   sober pill",
+                "ESC   free cursor"
+            };
+
+            Rect panel = new Rect(16f, height - 16f - (lines.Length * 19f + 14f), 330f, lines.Length * 19f + 14f);
+            DrawRect(panel, PanelColor);
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                GUI.Label(new Rect(panel.x + 12f, panel.y + 8f + i * 19f, 310f, 18f), lines[i], _small);
+            }
+        }
+
+        private void DrawStateMessage(float width, float height)
+        {
+            string message = null;
+            Color color = DimColor;
+
+            if (player.CurrentState == DrunkPlayerController.MotionState.Falling)
+            {
+                message = "DOWN  -  getting up...";
+                color = DangerColor;
+            }
+            else if (player.CurrentState == DrunkPlayerController.MotionState.Stunned)
+            {
+                message = "STUNNED";
+                color = DangerColor;
+            }
+            else if (player.Meter != null && player.Meter.IsVulnerable)
+            {
+                message = "THROWING UP  -  vulnerable";
+                color = WarnColor;
+            }
+            else if (player.CurrentState == DrunkPlayerController.MotionState.GettingUp)
+            {
+                message = "GETTING UP";
+                color = WarnColor;
+            }
+
+            if (message == null) return;
+
+            _center.normal.textColor = color;
+            GUI.Label(new Rect(width * 0.5f - 260f, height - 190f, 520f, 34f), message, _center);
+        }
+
+        private void DrawFallToast(float width, float height)
+        {
+            float elapsed = player.TimeSinceLastFall;
+            if (elapsed > 3.5f || string.IsNullOrEmpty(player.LastFallReason)) return;
+
+            float alpha = Mathf.Clamp01(1f - (elapsed - 2.5f));
+            Color color = DimColor;
+            color.a = alpha;
+
+            _center.normal.textColor = color;
+            GUI.Label(new Rect(width * 0.5f - 300f, height * 0.28f, 600f, 34f), $"\"{player.LastFallReason}\"", _center);
+        }
+
+        private void DrawRoundOver(float width, float height)
+        {
+            DrawRect(new Rect(0f, 0f, width, height), new Color(0f, 0f, 0f, 0.45f));
+
+            _huge.normal.textColor = DangerColor;
+            GUI.Label(new Rect(width * 0.5f - 400f, height * 0.42f, 800f, 70f), "TIME'S UP", _huge);
+
+            _center.normal.textColor = DimColor;
+            GUI.Label(new Rect(width * 0.5f - 400f, height * 0.42f + 66f, 800f, 32f), "The door is locked. Press Play again to retry.", _center);
+        }
+
+        private void BuildStyles()
+        {
+            _title = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperLeft
+            };
+            _title.normal.textColor = AccentColor;
+
+            _label = new GUIStyle(GUI.skin.label) { fontSize = 17, fontStyle = FontStyle.Bold };
+            _label.normal.textColor = new Color(0.95f, 0.97f, 1f);
+
+            _small = new GUIStyle(GUI.skin.label) { fontSize = 13 };
+            _small.normal.textColor = DimColor;
+
+            _time = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 40,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperCenter
+            };
+
+            _center = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 22,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperCenter
+            };
+
+            _huge = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 54,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperCenter
+            };
+
+            _stylesReady = true;
+        }
+
+        private static string StageLabel(DrunkMeter.Stage stage)
+        {
+            switch (stage)
+            {
+                case DrunkMeter.Stage.Sober: return "SOBER";
+                case DrunkMeter.Stage.Tipsy: return "TIPSY";
+                case DrunkMeter.Stage.Drunk: return "DRUNK";
+                default: return "BLACKOUT";
+            }
+        }
+
+        private static void DrawRect(Rect rect, Color color)
+        {
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        private static void DrawBar(Rect rect, float value, Color fill, Color background)
+        {
+            DrawRect(rect, background);
+            DrawRect(new Rect(rect.x, rect.y, rect.width * Mathf.Clamp01(value), rect.height), fill);
+        }
+    }
+}
