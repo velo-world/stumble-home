@@ -36,6 +36,15 @@ namespace Velo.StumbleHome.Core
         private float _smoothedRoll;
 
         public Transform Target => target;
+        public float MouseSensitivity
+        {
+            get => mouseSensitivity;
+            set
+            {
+                mouseSensitivity = Mathf.Clamp(value, 0.05f, 1.0f);
+                PlayerPrefs.SetFloat("Stumble_MouseSens", mouseSensitivity);
+            }
+        }
 
         public void Configure(Transform followTarget, DrunkMeter meter)
         {
@@ -47,6 +56,10 @@ namespace Velo.StumbleHome.Core
 
         private void Start()
         {
+            if (PlayerPrefs.HasKey("Stumble_MouseSens"))
+            {
+                mouseSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat("Stumble_MouseSens"), 0.05f, 1.0f);
+            }
             if (target == null)
             {
                 GameObject player = GameObject.FindGameObjectWithTag("Player");
