@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/references/velo_logo.png" alt="VELO" width="160" />
+  <img src="docs/references/game_logo.png" alt="STUMBLE HOME" width="560" />
 </p>
 
 # 취중귀가 (STUMBLE HOME)
