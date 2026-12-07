@@ -39,7 +39,6 @@ namespace Velo.StumbleHome.Network
             {
                 1 => CharacterVisual.Palette.Student,
                 2 => CharacterVisual.Palette.Ajusshi,
-                3 => CharacterVisual.Palette.Rider,
                 _ => CharacterVisual.Palette.Salaryman
             };
 

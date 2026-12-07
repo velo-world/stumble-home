@@ -132,6 +132,38 @@ namespace Velo.StumbleHome.Player
         private CharacterController _controller;
         private float _standHeight;
         private Vector3 _standCenter;
+        private bool _simulationEnabled = true;
+        private bool _useExternalInput;
+        private float _extMove;
+        private float _extStrafe;
+        private bool _extSprint;
+        private bool _extCenter;
+        private bool _extGrab;
+        private bool _extPunch;
+        private bool _extKick;
+        private bool _extJump;
+        private bool _extThrowUp;
+        private float _extCameraYaw;
+
+        public void SetSimulationEnabled(bool enabled)
+        {
+            _simulationEnabled = enabled;
+        }
+
+        public void SetExternalInput(float move, float strafe, bool sprint, bool center, bool grab, bool punch, bool kick, bool jump, bool throwUp, float cameraYaw)
+        {
+            _useExternalInput = true;
+            _extMove = move;
+            _extStrafe = strafe;
+            _extSprint = sprint;
+            _extCenter = center;
+            _extGrab = grab;
+            if (punch) _extPunch = true;
+            if (kick) _extKick = true;
+            if (jump) _extJump = true;
+            if (throwUp) _extThrowUp = true;
+            _extCameraYaw = cameraYaw;
+        }
 
         private MotionState _state = MotionState.Walking;
         private float _stateTimer;
@@ -217,6 +249,7 @@ namespace Velo.StumbleHome.Player
 
         private void Update()
         {
+            if (!_simulationEnabled) return;
             float dt = Time.deltaTime;
             TickTimers(dt);
 
