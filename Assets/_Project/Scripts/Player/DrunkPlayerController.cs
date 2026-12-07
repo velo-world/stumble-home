@@ -354,7 +354,7 @@ namespace Velo.StumbleHome.Player
 
             if (_grabAnchor != null)
             {
-                Vector3 toAnchor = _grabAnchor.position - transform.position;
+                Vector3 toAnchor = _grabAnchor.position - BodyPosition;
                 toAnchor.y = 0f;
                 float distance = toAnchor.magnitude;
                 if (distance > 0.01f)
@@ -364,6 +364,7 @@ namespace Velo.StumbleHome.Player
                 }
             }
 
+            Vector3 face = new Vector3(moveDir.x, 0f, moveDir.z);
             if (visual != null && visual.IsActiveRagdollMode)
             {
                 visual.SetActiveControl(targetVelocity, face.sqrMagnitude > 0.02f ? face.normalized : BodyForward, Mathf.Lerp(1f, 0.62f, SwayScale * 0.5f), acceleration * 2.2f);
@@ -372,9 +373,10 @@ namespace Velo.StumbleHome.Player
             else
             {
                 _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, targetVelocity, 1f - Mathf.Exp(-acceleration * dt));
-                if (face.sqrMagnitude > 0.02f)
+                Vector3 velFace = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z);
+                if (velFace.sqrMagnitude > 0.02f)
                 {
-                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face.normalized, Vector3.up), turnSpeed * dt);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(velFace.normalized, Vector3.up), turnSpeed * dt);
                 }
                 ApplyGravityAndMove(dt);
             }
