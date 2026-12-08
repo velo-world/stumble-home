@@ -34,14 +34,14 @@ namespace Velo.StumbleHome.Player
 
         [Header("이동")]
         [SerializeField, Min(0f)] private float walkSpeed = 5.6f;
-        [SerializeField, Min(0f)] private float sprintMultiplier = 1.95f;
+        [SerializeField, Min(0f)] private float sprintMultiplier = 1.5f;
         [SerializeField, Min(0.1f)] private float acceleration = 14f;
         [Tooltip("달리기로 몰아칠 때의 가속도. 걷기보다훨씬 민첩하게 툭 튀어나간다.")]
-        [SerializeField, Min(0.1f)] private float sprintAcceleration = 32f;
+        [SerializeField, Min(0.1f)] private float sprintAcceleration = 20f;
         [Tooltip("Shift를 누른 뒤 최고 속도까지 차오르는 속도(초당 비율).")]
-        [SerializeField, Min(0.1f)] private float sprintRampSpeed = 3.6f;
+        [SerializeField, Min(0.1f)] private float sprintRampSpeed = 2.4f;
         [Tooltip("질주 중 일정 박자로 탁탁 튀어나가는 추진력 변동 폭.")]
-        [SerializeField, Range(0f, 0.6f)] private float sprintSurge = 0.24f;
+        [SerializeField, Range(0f, 0.6f)] private float sprintSurge = 0.10f;
         [SerializeField, Min(0f)] private float turnSpeed = 360f;
         [SerializeField, Min(1f)] private float jumpVelocity = 5.8f;
         [SerializeField] private float gravity = -22f;
@@ -418,7 +418,7 @@ namespace Velo.StumbleHome.Player
             // 질주 중에는 일정 박자로 추진력이 탁탁 실려 비틀거리면서도 앞으로 쏟아진다.
             if (_sprintRamp > 0.01f)
             {
-                float surgePhase = Mathf.Sin(Time.time * 5.2f + _stumbleSeed);
+                float surgePhase = Mathf.Sin(Time.time * 3.4f + _stumbleSeed);
                 speed *= 1f + Mathf.Max(0f, surgePhase) * sprintSurge * _sprintRamp;
             }
             if (drunkMeter != null) speed *= drunkMeter.MoveSpeedMultiplier;
