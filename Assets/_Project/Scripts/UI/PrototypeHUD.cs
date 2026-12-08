@@ -176,17 +176,17 @@ namespace Velo.StumbleHome.UI
                 "SHIFT sprint       E   grab pole",
                 "LMB   punch / throw   F/RMB kick",
                 "Q     wasa-bari (neck clinch + leg trip)",
-                "X     throw up     G   lift (hold)",
-                "release G = put down   LMB = throw",
+                "G     lift - press to pick up, press again to put down",
+                "X     throw up     carrying: LMB = throw behind",
                 "R  checkpoint   1  drink   2  sober pill"
             };
 
-            Rect panel = new Rect(16f, height - 16f - (lines.Length * 19f + 14f), 360f, lines.Length * 19f + 14f);
+            Rect panel = new Rect(16f, height - 16f - (lines.Length * 19f + 14f), 400f, lines.Length * 19f + 14f);
             DrawRect(panel, PanelColor);
 
             for (int i = 0; i < lines.Length; i++)
             {
-                GUI.Label(new Rect(panel.x + 12f, panel.y + 8f + i * 19f, 340f, 18f), lines[i], _small);
+                GUI.Label(new Rect(panel.x + 12f, panel.y + 8f + i * 19f, 380f, 18f), lines[i], _small);
             }
         }
 

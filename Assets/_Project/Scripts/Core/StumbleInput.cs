@@ -204,16 +204,16 @@ namespace Velo.StumbleHome.Core
             }
         }
 
-        /// <summary>G 사람 들기(업기) 홀드.</summary>
-        public static bool LiftHeld
+        /// <summary>G 사람 들기(업기) 누름 — 누를 때마다 들기/내리기가 토글된다.</summary>
+        public static bool LiftPressed
         {
             get
             {
 #if ENABLE_INPUT_SYSTEM
                 Keyboard keyboard = Keyboard.current;
-                return keyboard != null && keyboard.gKey.isPressed;
+                return keyboard != null && keyboard.gKey.wasPressedThisFrame;
 #elif ENABLE_LEGACY_INPUT_MANAGER
-                return Input.GetKey(KeyCode.G);
+                return Input.GetKeyDown(KeyCode.G);
 #else
                 return false;
 #endif

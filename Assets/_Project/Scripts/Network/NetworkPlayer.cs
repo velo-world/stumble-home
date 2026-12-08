@@ -32,6 +32,7 @@ namespace Velo.StumbleHome.Network
         private bool _pendingJump;
         private bool _pendingThrowUp;
         private bool _pendingWasaBari;
+        private bool _pendingLift;
 
         public override void OnNetworkSpawn()
         {
@@ -96,6 +97,7 @@ namespace Velo.StumbleHome.Network
                 if (StumbleInput.JumpPressed) _pendingJump = true;
                 if (StumbleInput.ThrowUpPressed) _pendingThrowUp = true;
                 if (StumbleInput.WasaBariPressed) _pendingWasaBari = true;
+                if (StumbleInput.LiftPressed) _pendingLift = true;
 
                 _sendTimer += Time.deltaTime;
                 if (_sendTimer >= 1f / SendRate)
@@ -113,7 +115,7 @@ namespace Velo.StumbleHome.Network
                         _pendingJump,
                         _pendingThrowUp,
                         _pendingWasaBari,
-                        StumbleInput.LiftHeld,
+                        _pendingLift,
                         camYaw);
 
                     _pendingPunch = false;
@@ -121,6 +123,7 @@ namespace Velo.StumbleHome.Network
                     _pendingJump = false;
                     _pendingThrowUp = false;
                     _pendingWasaBari = false;
+                    _pendingLift = false;
                 }
             }
 
@@ -148,10 +151,10 @@ namespace Velo.StumbleHome.Network
         [ServerRpc]
         private void SendInputServerRpc(
             float move, float strafe, bool sprint, bool center, bool grab,
-            bool punch, bool kick, bool jump, bool throwUp, bool wasaBari, bool liftHeld, float cameraYaw)
+            bool punch, bool kick, bool jump, bool throwUp, bool wasaBari, bool liftPressed, float cameraYaw)
         {
             if (_controller == null) return;
-            _controller.SetExternalInput(move, strafe, sprint, center, grab, punch, kick, jump, throwUp, wasaBari, liftHeld, cameraYaw);
+            _controller.SetExternalInput(move, strafe, sprint, center, grab, punch, kick, jump, throwUp, wasaBari, liftPressed, cameraYaw);
         }
 
         [ClientRpc]

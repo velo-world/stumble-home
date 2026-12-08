@@ -58,7 +58,7 @@ namespace Velo.StumbleHome.Core
         /// <summary>업힌 동안 매 프레임 운반자 등 위(목 기준점)로 몸을 옮긴다.</summary>
         void MoveCarried(Vector3 neckPoint, Quaternion worldRotation);
 
-        /// <summary>G를 그냥 뗐을 때. 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
+        /// <summary>업기 입력(누름)으로 내려놓을 때. 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
         void DropCarried(Vector3 neckPoint, Quaternion worldRotation);
 
         /// <summary>업고 있는 중 좌클릭. 등 뒤로 집어던진다.</summary>

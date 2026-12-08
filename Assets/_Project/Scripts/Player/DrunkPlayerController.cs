@@ -209,7 +209,7 @@ namespace Velo.StumbleHome.Player
         private bool _extJump;
         private bool _extThrowUp;
         private bool _extWasaBari;
-        private bool _extLiftHeld;
+        private bool _extLiftPressed;
         private float _extCameraYaw;
 
         public void SetSimulationEnabled(bool enabled)
@@ -217,7 +217,7 @@ namespace Velo.StumbleHome.Player
             _simulationEnabled = enabled;
         }
 
-        public void SetExternalInput(float move, float strafe, bool sprint, bool center, bool grab, bool punch, bool kick, bool jump, bool throwUp, bool wasaBari, bool liftHeld, float cameraYaw)
+        public void SetExternalInput(float move, float strafe, bool sprint, bool center, bool grab, bool punch, bool kick, bool jump, bool throwUp, bool wasaBari, bool liftPressed, float cameraYaw)
         {
             _useExternalInput = true;
             _extMove = move;
@@ -230,7 +230,7 @@ namespace Velo.StumbleHome.Player
             if (jump) _extJump = true;
             if (throwUp) _extThrowUp = true;
             if (wasaBari) _extWasaBari = true;
-            _extLiftHeld = liftHeld;
+            if (liftPressed) _extLiftPressed = true;
             _extCameraYaw = cameraYaw;
         }
 
@@ -465,7 +465,7 @@ namespace Velo.StumbleHome.Player
             bool kickPressed = _useExternalInput ? _extKick : StumbleInput.KickPressed;
             bool throwUpPressed = _useExternalInput ? _extThrowUp : StumbleInput.ThrowUpPressed;
             bool wasaBariPressed = _useExternalInput ? _extWasaBari : StumbleInput.WasaBariPressed;
-            bool liftHeld = _useExternalInput ? _extLiftHeld : StumbleInput.LiftHeld;
+            bool liftPressed = _useExternalInput ? _extLiftPressed : StumbleInput.LiftPressed;
             if (_useExternalInput)
             {
                 _extJump = false;
@@ -473,9 +473,10 @@ namespace Velo.StumbleHome.Player
                 _extKick = false;
                 _extThrowUp = false;
                 _extWasaBari = false;
+                _extLiftPressed = false;
             }
 
-            UpdateCarry(liftHeld, vulnerable);
+            UpdateCarry(liftPressed, vulnerable);
             bool carrying = _carriedBody != null;
 
             float moveAxis = vulnerable ? 0f : rawMove;
@@ -1142,8 +1143,8 @@ namespace Velo.StumbleHome.Player
             return best;
         }
 
-        /// <summary>G 홀드 입력으로 업기 시작/놓기를 처리한다.</summary>
-        private void UpdateCarry(bool wantsLift, bool vulnerable)
+        /// <summary>G 입력(누름) 한 번으로 업기/내리기를 토글하는 업기 처리.</summary>
+        private void UpdateCarry(bool liftPressed, bool vulnerable)
         {
             if (_carriedBody != null && _carriedTransform == null)
             {
@@ -1151,13 +1152,16 @@ namespace Velo.StumbleHome.Player
                 _carriedTransform = null;
             }
 
+            if (!liftPressed) return;
+
+            // 업고 있는 중에 다시 누르면 내려놓는다.
             if (_carriedBody != null)
             {
-                if (!wantsLift) DropCarriedBody();
+                DropCarriedBody();
                 return;
             }
 
-            if (!wantsLift || vulnerable) return;
+            if (vulnerable) return;
 
             IHeavyBody target = FindHeavyBody();
             if (target == null) return;
@@ -1231,7 +1235,7 @@ namespace Velo.StumbleHome.Player
                 + BodyForward * carryNeckOffset.z;
         }
 
-        /// <summary>G를 그냥 뗐을 때 — 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
+        /// <summary>G를 다시 눌러 업기를 풀었을 때 — 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
         private void DropCarriedBody()
         {
             IHeavyBody body = _carriedBody;
