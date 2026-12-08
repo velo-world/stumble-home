@@ -604,6 +604,18 @@ namespace Velo.StumbleHome.Player
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
             Vector3 targetVelocity = moveDir * speed + right * (_balance * lateralDriftSpeed * Mathf.Max(0.15f, stagger));
 
+            // 달릴 때는 랜덤하게 좌우로 비틀비틀 쏠린다(술 취해 허우적거리는 질주감).
+            if (_sprintRamp > 0.05f && !grabbing && !airborne)
+            {
+                float sprintLurchNoise = Mathf.PerlinNoise(Time.time * 2.7f + _stumbleSeed, 4.91f) * 2f - 1f;
+                float sprintJerk = Mathf.Sin(Time.time * 6.3f + _stumbleSeed * 1.7f) * 0.35f;
+                float lurchMag = (sprintLurchNoise + sprintJerk) * 2.4f * _sprintRamp * Mathf.Max(0.35f, stagger);
+                Vector3 moveSide = moveDir.sqrMagnitude > 0.01f
+                    ? Vector3.Cross(Vector3.up, moveDir.normalized)
+                    : right;
+                targetVelocity += moveSide * lurchMag;
+            }
+
             // 가만히 서 있을 때도 제자리에만 있지 않고 불규칙하게 조금씩 발이 밀리며 비틀거린다.
             if (idle && !grabbing && !vulnerable)
             {

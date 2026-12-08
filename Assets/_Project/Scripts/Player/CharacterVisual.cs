@@ -305,12 +305,12 @@ namespace Velo.StumbleHome.Player
             Rigidbody armLRb = AddRagdollCapsule(_armLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
             _armLJoint = AttachJoint(_armLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -110f, 75f, 25f, 75f, 520f, 22f);
             AddRagdollCapsule(_elbowLeft.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
-            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 420f, 18f);
+            _elbowLJoint = AttachJoint(_elbowLeft.gameObject, armLRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 620f, 22f);
 
             Rigidbody armRRb = AddRagdollCapsule(_armRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.07f, 0.20f, 1, 2.5f, zeroFriction);
             _armRJoint = AttachJoint(_armRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -110f, 75f, 25f, 75f, 520f, 22f);
             AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
-            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 420f, 18f);
+            _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 620f, 22f);
 
             Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.115f, 0f), 0.09f, 0.34f, 1, 4.5f, zeroFriction);
             _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -85f, 65f, 15f, 25f, 950f, 35f);
@@ -746,16 +746,19 @@ namespace Velo.StumbleHome.Player
             Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(-Mathf.Sin(_walkCycle + 0.5f)) * (88f + 26f * sprint) * loco + hopStumble * 28f, 0f, 0f);
             Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.5f)) * (88f + 26f * sprint) * loco, 8f, KickBlend), 0f, 0f);
 
-            // 왼팔은 크게 흐느적거리며 균형 잡고(가끔 만세/비행기), 오른팔은 소주병을 앞으로 쥐고 비틀거린다.
+            // 왼팔은 자연스럽게 팔꿈치를 굽혀 흔들고, 오른팔은 소주병을 앞으로 쥐고 비틀거린다.
             float pushUpReach = IsGettingUp ? -65f : 0f;
-            // 질주할 때도 팔을 등뒤로 날리지 않고, 사람처럼 팔꿈치를 굽힌 체로 앞뒤로 흔든다.
+            // 팔을 옆으로 쭉 벌리지 않고 몸 옆으로 내린 채 팔꿈치를 굽혀 앞뒤로 흔든다.
             float sprintArmSweep = sprint * loco;
-            Quaternion targetArmL = Quaternion.Euler(-swing * 1.25f + armFlail - panicWave * 42f * loco + pushUpReach + sprintArmSweep * 14f + pantHeave * 7f, 0f, 30f + _smoothedBalance * 28f + panicLift + loco * 22f - sprintArmSweep * 10f + pantHeave * 13f);
-            Quaternion targetArmR = Quaternion.Euler(swing * 0.65f - armFlail * 0.75f - 36f - panicWave * 22f * loco + pushUpReach + sprintArmSweep * 10f + pantHeave * 7f, 0f, -26f + _smoothedBalance * 24f - panicLift + sprintArmSweep * 9f - pantHeave * 13f);
-            Quaternion targetElbowL = Quaternion.Euler(-24f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * (42f + 22f * sprint) * loco - panicWave * 22f, 0f, 0f);
-            Quaternion targetElbowR = Quaternion.Euler(-68f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * (22f + 30f * sprint) * loco, 0f, 0f);
+            Quaternion targetArmL = Quaternion.Euler(-swing * 1.15f + armFlail - panicWave * 34f * loco + pushUpReach + sprintArmSweep * 12f + pantHeave * 7f, 0f, 10f + _smoothedBalance * 18f + panicLift * 0.45f + loco * 6f - sprintArmSweep * 4f + pantHeave * 10f);
+            Quaternion targetArmR = Quaternion.Euler(swing * 0.70f - armFlail * 0.75f - 30f - panicWave * 18f * loco + pushUpReach + sprintArmSweep * 10f + pantHeave * 7f, 0f, -10f + _smoothedBalance * 16f - panicLift * 0.45f - loco * 6f + sprintArmSweep * 4f - pantHeave * 10f);
+            Quaternion targetElbowL = Quaternion.Euler(-48f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * (42f + 26f * sprint) * loco - sprint * 28f - panicWave * 16f, 0f, 0f);
+            Quaternion targetElbowR = Quaternion.Euler(-58f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * (32f + 26f * sprint) * loco - sprint * 24f, 0f, 0f);
 
-            float headRoll = Mathf.Sin(_time * 2.3f) * (11f + urgency * 14f + loco * 12f) + _smoothedBalance * 22f + pantNod * 5f;
+            float sprintDrunkSway = (Mathf.PerlinNoise(_time * 2.9f + _wobbleSeed, 8.13f) * 2f - 1f) * 0.34f * sprint * loco;
+            float sprintDrunkTwist = (Mathf.PerlinNoise(_time * 2.5f + _wobbleSeed, 2.77f) * 2f - 1f) * 24f * sprint * loco;
+
+            float headRoll = Mathf.Sin(_time * 2.3f) * (11f + urgency * 14f + loco * 12f) + _smoothedBalance * 22f + pantNod * 5f + sprintDrunkSway * 38f;
             float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.9f) * (9f + urgency * 10f + loco * 11f) - panicWave * 18f * loco + sprintArmSweep * 9f + pantNod * 8f;
             Quaternion targetHead = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.8f) * (12f + urgency * 12f + loco * 10f), headRoll);
 
@@ -829,10 +832,10 @@ namespace Velo.StumbleHome.Player
             float nSide = Mathf.PerlinNoise(_time * 1.9f + _wobbleSeed, 0.31f) * 2f - 1f;
             float nFront = Mathf.PerlinNoise(0.73f, _time * 1.7f + _wobbleSeed) * 2f - 1f;
             float swayAmount = 0.14f + urgency * 0.20f + loco * 0.11f;
-            // 왼발/오른발을 번갈아 디딜 때 좌우 체중 이동 + 달릴 때 상체가 앞으로 숙여지는 역동감
+            // 왼발/오른발을 번갈아 디딜 때 좌우 체중 이동 + 달릴 때 랜덤 좌우 비틀거림과 상체 앞숙임
             float stepWeightShift = Mathf.Cos(_walkCycle) * 0.22f * loco;
             Vector3 targetUp = (Vector3.up
-                + leanSide * (_smoothedBalance * 0.28f + nSide * swayAmount + stepWeightShift)
+                + leanSide * (_smoothedBalance * 0.28f + nSide * swayAmount + stepWeightShift + sprintDrunkSway)
                 + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco + 0.10f * fatigue * loco - KickBlend * 0.25f - wasaClinch * wasa * 0.14f - wasaHook * wasa * 0.10f - wasaPull * wasa * 0.42f + carry * 0.10f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
@@ -841,7 +844,7 @@ namespace Velo.StumbleHome.Player
             Vector3 currentFwd = Vector3.ProjectOnPlane(_pelvisBody.transform.forward, Vector3.up);
             if (currentFwd.sqrMagnitude > 0.001f)
             {
-                float walkTwist = Mathf.Sin(_walkCycle) * 26f * loco + (Mathf.PerlinNoise(_time * 1.5f + _wobbleSeed, 4.2f) * 2f - 1f) * 14f * loco;
+                float walkTwist = Mathf.Sin(_walkCycle) * 26f * loco + (Mathf.PerlinNoise(_time * 1.5f + _wobbleSeed, 4.2f) * 2f - 1f) * 14f * loco + sprintDrunkTwist;
                 float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist - wasaHook * wasa * 46f - wasaPull * wasa * 30f;
                 _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 95f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
