@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """취중귀가 블록아웃 코스 정적 검증.
 
-PrototypeBootstrap.cs의 코스 선언(AddRoute 호출)과 체크포인트·현관문 상수를 그대로 읽어
+PrototypeBootstrap.cs의 코스 선언(AddRoute 호출)과 벽·체크포인트·현관문 상수를 그대로 읽어
 Unity 없이 검사한다.
 
   python3 tools/verify_blockout_course.py
 
 검사 항목
-  1. 구간 연결: 각 구간 시작점이 직전 구간 EndPoint를 쓰는지(체인), 시작점 (0,0,0), 총 길이 817m
-  2. 꺾임: 구간 사이 각도가 정확히 ±90°이고 카카오맵 동선(우/좌/우/우/우/좌/우)과 일치
-  3. 구간 겹침: 인접하지 않은 구간의 중심선 간 최소 거리와 사각형 교차 0
-  4. 건물: 런타임과 같은 난수 순서로 배치를 재현해 골목·다른 건물 침범 0건, 벽면에서 1.2m 이격
-  5. 구역 경계: Zone1End/Zone2End/Zone3End가 구간 경계와 일치
-  6. 체크포인트: 구간 안쪽(양 끝 5m 이상), 게이트 폭이 골목 폭 이하
-  7. 현관문 4개: 마지막 구간 안, 벽면에 붙고 골목 안쪽을 봄, 서로 겹치지 않음, 진짜 1개(가장 안쪽)
-  8. 가짜 문 판정: 골목 한가운데(폭 절반)에서 걸리지 않고, 문 간격보다 좁아 이웃 문과 겹치지 않음
-  9. 벽 겹침: 서로 다른 구간의 벽 선이 같은 직선 위에서 겹치지 않음(코너 중복 벽 0)
-  10. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (tree-sitter 없으면 건너뜀)
+  1. 구간 연결: 시작점 (0,0,0), 각 구간이 직전 구간 EndPoint에서 시작, 총 길이 817m
+  2. 실제 궤적: 카카오맵 스크린샷에서 뜬 15개 꼭짓점(px)과 구간의 방향·길이가 일치
+  3. 꺾임: 인접 구간 사이 각도가 8~120도(곧은 길·되돌아가는 구간 없음)
+  4. 구간 겹침: 인접하지 않은 구간 사각형 교차 0, 골목 사이 최소 여유
+  5. 고도: 시작 0 → 도착 27m, 정상 25m(언덕) · 내리막 · 다시 오르막
+  6. 벽: 마이터로 이은 벽 목록 — 골목 안으로 들어온 벽 0, 같은 선 위 겹친 벽 0,
+     벽으로 둘러싸인 통로의 빈틈(밖에서 안이 보이는 곳) 0
+  7. 체크포인트: 구간 안쪽(양 끝 5m 이상), 게이트 폭이 골목 폭 이하
+  8. 현관문 4개: 마지막 구간 안, 진짜 1개(가장 안쪽), 가짜 문 판정이 골목 한가운데서 걸리지 않음
+  9. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (없으면 건너뜀)
 """
 
 import math
@@ -28,7 +28,27 @@ FAKE = "Assets/_Project/Scripts/Obstacles/FakeHomeDoor.cs"
 HOME = "Assets/_Project/Scripts/Obstacles/HomeDoor.cs"
 
 TOL = 1e-3
-TURN_WORDS = ["right", "left", "right", "right", "right", "left", "right"]
+MAX_MITER = 12.0
+
+# 카카오맵 스크린샷(attachments/2026-12-08/IMG_0052)에서 뽑은 파란 실선 꼭짓점.
+# x는 동쪽, y는 남쪽 픽셀. 위에서 아래로 걸은 순서.
+TRACE_PX = [
+    (127, 570),   # 출발 — 강남역 먹자골목, 테헤란로1길
+    (96, 505),
+    (233, 503),   # 강남대로100길 동쪽
+    (317, 376),   # 언덕 진입
+    (351, 342),   # 봉은사로18길 스위치백 위
+    (392, 367),   # 스위치백 아래
+    (543, 307),   # 봉은사로6길 긴 오르막
+    (622, 193),
+    (659, 156),   # 정상 부근
+    (759, 221),   # 강남대로110길 내리막
+    (971, 189),   # 동쪽 횡단
+    (1044, 361),  # 봉은사로24길 남하
+    (1117, 360),  # 테헤란로19길 진입
+    (1130, 383),  # 빌라 골목 꺾임
+    (1195, 383),  # 도착
+]
 
 failures = []
 notes = []
@@ -45,33 +65,27 @@ def fnum(text):
 def parse_course():
     src = open(SRC, encoding="utf-8").read()
     pattern = re.compile(
-        r"(_s\d+)\s*=\s*AddRoute\(\s*"
-        r"(new Vector3\(\s*([-\d.f]+),\s*([-\d.f]+),\s*([-\d.f]+)\s*\)|_s\d+\.EndPoint)\s*,\s*"
-        r"Vector3\.(right|left|forward|back)\s*,\s*([-\d.f]+)\s*,\s*([-\d.f]+)\s*,\s*([-\d.f]+)\s*\)"
+        r"(_l\d+)\s*=\s*AddRoute\(\s*"
+        r"(new Vector3\(\s*([-\d.f]+),\s*([-\d.f]+),\s*([-\d.f]+)\s*\)|_l\d+\.EndPoint)\s*,\s*"
+        r"new Vector3\(\s*([-\d.f]+),\s*([-\d.f]+),\s*([-\d.f]+)\s*\)\s*,\s*"
+        r"([-\d.f]+)\s*,\s*([-\d.f]+)\s*,\s*([-\d.f]+)\s*\)"
     )
     segments = []
     for m in pattern.finditer(src):
-        name, origin_expr, ox, oy, oz, direction, length, width, end_y = m.groups()
+        (name, origin_expr, ox, oy, oz, dx, dy, dz, length, width, end_y) = m.groups()
         segments.append({
             "name": name,
             "origin_expr": origin_expr,
             "origin_literal": None if ox is None else (fnum(ox), fnum(oy), fnum(oz)),
-            "direction": direction,
+            "dir_raw": (fnum(dx), fnum(dz)),
             "length": fnum(length),
             "width": fnum(width),
             "end_y": fnum(end_y),
         })
 
-    if len(segments) != 8:
-        fail(f"AddRoute 호출이 8개가 아니라 {len(segments)}개입니다")
+    if len(segments) != len(TRACE_PX) - 1:
+        fail(f"AddRoute 호출이 {len(TRACE_PX) - 1}개가 아니라 {len(segments)}개입니다")
         return None, src
-
-    vec = {
-        "right": (1.0, 0.0),
-        "left": (-1.0, 0.0),
-        "forward": (0.0, 1.0),
-        "back": (0.0, -1.0),
-    }
 
     x = z = 0.0
     y = 0.0
@@ -79,18 +93,21 @@ def parse_course():
         if i == 0:
             if seg["origin_literal"] != (0.0, 0.0, 0.0):
                 fail(f"{seg['name']} 시작점이 (0,0,0)이 아닙니다: {seg['origin_literal']}")
-            if seg["end_y"] != 0.0:
-                fail(f"{seg['name']}는 평지여야 하는데 끝 높이가 {seg['end_y']}입니다")
+            if abs(seg["end_y"] - y) > 2.0:
+                fail(f"{seg['name']}가 평지여야 하는데 끝 높이가 {seg['end_y']}입니다")
             seg["start"] = (0.0, 0.0, 0.0)
         else:
-            expect = f"_s{i}.EndPoint"
+            expect = f"_l{i}.EndPoint"
             if seg["origin_expr"] != expect:
                 fail(f"{seg['name']} 시작점이 {expect}가 아니라 {seg['origin_expr']}입니다")
-            if seg["end_y"] < y - TOL:
-                fail(f"{seg['name']}가 내리막입니다({y} → {seg['end_y']}). 카카오맵 동선은 오르막입니다")
             seg["start"] = (x, y, z)
 
-        fx, fz = vec[seg["direction"]]
+        dx, dz = seg["dir_raw"]
+        norm = math.hypot(dx, dz)
+        if norm < 1e-6:
+            fail(f"{seg['name']} 진행 방향이 0입니다")
+            return None, src
+        fx, fz = dx / norm, dz / norm
         seg["forward"] = (fx, fz)
         seg["yaw"] = math.degrees(math.atan2(fx, fz))
         x += fx * seg["length"]
@@ -101,25 +118,63 @@ def parse_course():
     return segments, src
 
 
+def check_trace(segments):
+    """카카오맵 스크린샷 궤적과 구간 방향·길이가 맞는지."""
+    px = 0.0
+    for i in range(len(TRACE_PX) - 1):
+        (x0, y0), (x1, y1) = TRACE_PX[i], TRACE_PX[i + 1]
+        px += math.hypot(x1 - x0, y1 - y0)
+    scale = 817.0 / px
+
+    for i in range(len(TRACE_PX) - 1):
+        (x0, y0), (x1, y1) = TRACE_PX[i], TRACE_PX[i + 1]
+        dx = (x1 - x0) * scale
+        dz = -(y1 - y0) * scale
+        length = math.hypot(dx, dz)
+        fx, fz = dx / length, dz / length
+        seg = segments[i]
+        dot = fx * seg["forward"][0] + fz * seg["forward"][1]
+        if dot < 0.9995:
+            fail(f"{seg['name']} 방향이 궤적과 {math.degrees(math.acos(max(-1.0, min(1.0, dot)))):.1f}도 어긋납니다")
+        if abs(length - seg["length"]) > 0.12:
+            fail(f"{seg['name']} 길이가 궤적 {length:.2f}m와 {seg['length']}m로 다릅니다")
+
+    notes.append(f"궤적 일치: 스크린샷 {len(TRACE_PX)}개 꼭짓점 · 축척 {scale:.4f}m/px · 구간 방향·길이 오차 ≤ 0.12m")
+
+
+def check_turns(segments):
+    turns = []
+    for i in range(len(segments) - 1):
+        ax, az = segments[i]["forward"]
+        bx, bz = segments[i + 1]["forward"]
+        cross = ax * bz - az * bx
+        dot = ax * bx + az * bz
+        angle = math.degrees(math.atan2(cross, dot))
+        turns.append(angle)
+        if abs(angle) < 8.0:
+            fail(f"{segments[i]['name']} → {segments[i + 1]['name']} 꺾임이 {abs(angle):.1f}도로 거의 곧습니다(구간을 합치세요)")
+        if abs(angle) > 120.0:
+            fail(f"{segments[i]['name']} → {segments[i + 1]['name']} 꺾임이 {abs(angle):.1f}도로 너무 급합니다")
+
+    words = " / ".join(f"{a:+.0f}°" for a in turns)
+    notes.append(f"꺾임 {len(turns)}번: {words}")
+
+
 def right_normal(seg):
     fx, fz = seg["forward"]
-    return (fz, -fx)  # Vector3.Cross(up, forward) = (f.z, -f.x)
+    return (fz, -fx)
 
 
-def rect(seg, start_pad=0.0, end_pad=0.0, half_width=None):
-    """구간 사각형: 중심, 진행축, 옆축, 반길이, 반폭."""
+def rect(seg, half_width=None):
     fx, fz = seg["forward"]
     rx, rz = right_normal(seg)
     sx, _, sz = seg["start"]
-    length = seg["length"] - start_pad - end_pad
-    cx = sx + fx * (start_pad + length * 0.5)
-    cz = sz + fz * (start_pad + length * 0.5)
     return {
-        "center": (cx, cz),
+        "center": (sx + fx * seg["length"] * 0.5, sz + fz * seg["length"] * 0.5),
         "forward": (fx, fz),
         "right": (rx, rz),
-        "half_length": length * 0.5,
-        "half_width": half_width if half_width is not None else seg["width"] * 0.5,
+        "half_length": seg["length"] * 0.5,
+        "half_width": seg["width"] * 0.5 if half_width is None else half_width,
     }
 
 
@@ -131,8 +186,8 @@ def obb_overlap(a, b, margin=0.0):
         dist = abs(d[0] * axis[0] + d[1] * axis[1])
         ra = (a["half_length"] * abs(a["forward"][0] * axis[0] + a["forward"][1] * axis[1])
               + a["half_width"] * abs(a["right"][0] * axis[0] + a["right"][1] * axis[1]))
-        rb = (b["half_length"] + margin) * abs(b["forward"][0] * axis[0] + b["forward"][1] * axis[1]) \
-            + (b["half_width"] + margin) * abs(b["right"][0] * axis[0] + b["right"][1] * axis[1])
+        rb = ((b["half_length"] + margin) * abs(b["forward"][0] * axis[0] + b["forward"][1] * axis[1])
+              + (b["half_width"] + margin) * abs(b["right"][0] * axis[0] + b["right"][1] * axis[1]))
         if dist > ra + rb:
             return False
     return True
@@ -149,92 +204,59 @@ def point_segment_distance(p, a, b):
     return math.hypot(px - cx, pz - cz)
 
 
-def check_turns(segments):
-    for i in range(len(segments) - 1):
-        ax, az = segments[i]["forward"]
-        bx, bz = segments[i + 1]["forward"]
-        cross = ax * bz - az * bx
-        dot = ax * bx + az * bz
-        if abs(abs(cross) - 1.0) > TOL or abs(dot) > TOL:
-            fail(f"{segments[i]['name']} → {segments[i + 1]['name']} 각도가 90°가 아닙니다")
-            continue
-        turn = "right" if cross < 0 else "left"
-        expected = TURN_WORDS[i]
-        if turn != expected:
-            fail(f"{segments[i]['name']} → {segments[i + 1]['name']}가 {turn}인데 카카오맵 동선은 {expected}입니다")
-        notes.append(f"{segments[i]['name']} → {segments[i + 1]['name']}: {turn} 90°")
-
-
 def check_clearance(segments):
     worst = 1e9
     worst_pair = None
     for i in range(len(segments)):
         for j in range(i + 1, len(segments)):
-            adjacent = j == i + 1
+            if j == i + 1:
+                continue
             a = rect(segments[i])
             b = rect(segments[j])
-            overlap = obb_overlap(a, b)
-            if adjacent:
-                if overlap:
-                    notes.append(f"인접 구간 {segments[i]['name']}/{segments[j]['name']}: 코너에서 접함")
-                continue
-            if overlap:
+            if obb_overlap(a, b):
                 fail(f"인접하지 않은 구간 {segments[i]['name']}/{segments[j]['name']}가 겹칩니다")
                 continue
-            # 중심선 간 거리 − 두 폭 절반 = 골목 사이 최소 여유
-            gap = min(
-                point_segment_distance(segments[i]["start"][:1] + segments[i]["start"][2:],
-                                       segments[j]["start"][:1] + segments[j]["start"][2:],
-                                       segments[j]["end"][:1] + segments[j]["end"][2:]),
-                point_segment_distance(segments[i]["end"][:1] + segments[i]["end"][2:],
-                                       segments[j]["start"][:1] + segments[j]["start"][2:],
-                                       segments[j]["end"][:1] + segments[j]["end"][2:]),
-            ) - (segments[i]["width"] * 0.5 + segments[j]["width"] * 0.5)
+            ai = (segments[i]["start"][0], segments[i]["start"][2])
+            ae = (segments[i]["end"][0], segments[i]["end"][2])
+            bi = (segments[j]["start"][0], segments[j]["start"][2])
+            be = (segments[j]["end"][0], segments[j]["end"][2])
+            gap = min(point_segment_distance(ai, bi, be), point_segment_distance(ae, bi, be),
+                      point_segment_distance(bi, ai, ae), point_segment_distance(be, ai, ae))
+            gap -= segments[i]["width"] * 0.5 + segments[j]["width"] * 0.5
             if gap < worst:
                 worst = gap
                 worst_pair = f"{segments[i]['name']}-{segments[j]['name']}"
-    if worst < 20.0:
+    if worst < 6.0:
         fail(f"인접하지 않은 골목 사이 여유가 {worst:.1f}m({worst_pair})로 좁습니다")
     else:
         notes.append(f"인접하지 않은 골목 최소 여유: {worst:.1f}m ({worst_pair})")
 
 
-def i32(value):
-    value &= 0xFFFFFFFF
-    return value - 0x100000000 if value >= 0x80000000 else value
+def check_elevation(segments):
+    start_y = segments[0]["start"][1]
+    end_y = segments[-1]["end"][1]
+    peak = max(seg["end"][1] for seg in segments[:-1])
+    dips = [(segments[i]["name"], seg["start"][1] - seg["end"][1])
+            for i, seg in enumerate(segments) if seg["start"][1] - seg["end"][1] > 0.5]
+    if abs(start_y) > TOL:
+        fail(f"시작 지면이 {start_y}입니다(0이어야 합니다)")
+    if abs(end_y - 27.0) > TOL:
+        fail(f"도착 지면이 {end_y}입니다(27m)")
+    if not 24.0 <= peak <= 26.0:
+        fail(f"가장 높은 지점이 {peak}m입니다(정상 24~26m)")
+    if len(dips) < 2:
+        fail("내리막 구간이 2개 미만입니다 — 오르막만 있는 평면 코스가 됐습니다")
+    notes.append(f"고도 0 → 정상 {peak:.1f}m → 도착 {end_y:.1f}m, 내리막 {len(dips)}곳 ("
+                 + ", ".join(f"{name} −{drop:.1f}m" for name, drop in dips) + ")")
 
 
-def hash01(a, b):
-    """PrototypeBootstrap.Hash01과 같은 32비트 정수 해시."""
-    h = i32((a * 73856093) ^ (b * 19349663) ^ 83492791)
-    h = i32(h ^ (h >> 13))
-    h = i32(h * 1274126177)
-    h = i32(h ^ (h >> 16))
-    return (h & 0x7FFFFFFF) / 2147483647.0
+def height_at(seg, distance):
+    t = 0.0 if seg["length"] <= 1e-6 else max(0.0, min(1.0, distance / seg["length"]))
+    return seg["start"][1] + (seg["end"][1] - seg["start"][1]) * t
 
 
-class DetRng:
-    """Rng(min, max): 시드+호출 순번 해시. C# 호출 순서와 똑같이 소비한다."""
-
-    def __init__(self, seed):
-        self.seed = seed
-        self.counter = 0
-
-    def next(self, low, high):
-        value = low + hash01(self.seed, self.counter) * (high - low)
-        self.counter += 1
-        return value
-
-
-def make_obb(center, forward, half_length, half_width):
-    fx, fz = forward
-    return {
-        "center": center,
-        "forward": forward,
-        "right": (fz, -fx),
-        "half_length": half_length,
-        "half_width": half_width,
-    }
+def cross2(a, b):
+    return a[0] * b[1] - a[1] * b[0]
 
 
 def side_point(seg, distance, lateral):
@@ -244,106 +266,247 @@ def side_point(seg, distance, lateral):
     return (sx + fx * distance + rx * lateral, sz + fz * distance + rz * lateral)
 
 
-def simulate_buildings(segments, src):
-    """BuildSegmentBuildings/SpawnBuilding의 배치를 같은 난수 소비 순서로 재현한다."""
-    seed = int(fnum(re.search(r"CourseSeed\s*=\s*(\d+)", src).group(1)))
-    z1 = fnum(re.search(r"Zone1End\s*=\s*([\d.f]+)", src).group(1))
-    z2 = fnum(re.search(r"Zone2End\s*=\s*([\d.f]+)", src).group(1))
-    z3 = fnum(re.search(r"Zone3End\s*=\s*([\d.f]+)", src).group(1))
+def miter(segments, a, b, side):
+    """a·b 구간의 같은 쪽 벽선 교점을 각 구간 진행 거리로."""
+    sa, sb = segments[a], segments[b]
+    oa = side_point(sa, 0.0, side * sa["width"] * 0.5)
+    ob = side_point(sb, 0.0, side * sb["width"] * 0.5)
+    den = cross2(sa["forward"], sb["forward"])
+    if abs(den) < 1e-5:
+        return None
+    w = (ob[0] - oa[0], ob[1] - oa[1])
+    da = cross2(w, sb["forward"]) / den
+    db = cross2(w, sa["forward"]) / den
+    if abs(da - sa["length"]) > MAX_MITER or abs(db) > MAX_MITER:
+        return None
+    return da, db
 
-    def zone_at(distance):
-        if distance < z1:
-            return "Market"
-        if distance < z2:
-            return "Avenue"
-        if distance < z3:
-            return "BackAlley"
-        return "Villa"
 
-    rng = DetRng(seed)
-    placed = []
-    start_distance = 0.0
+def leg_corners(segments, index):
+    seg = segments[index]
+    starts = [0.0, 0.0]
+    ends = [seg["length"], seg["length"]]
+    if index > 0:
+        for side in (-1, 1):
+            m = miter(segments, index - 1, index, side)
+            if m:
+                starts[0 if side < 0 else 1] = m[1]
+    if index < len(segments) - 1:
+        for side in (-1, 1):
+            m = miter(segments, index, index + 1, side)
+            if m:
+                ends[0 if side < 0 else 1] = m[0]
+    return starts[0], starts[1], ends[0], ends[1]
 
-    for seg_index, seg in enumerate(segments):
-        seg_zone = zone_at(start_distance + seg["length"] * 0.5)
-        cursor = 5.0
-        index = 0
-        while cursor < seg["length"] - 9.0 and index < 60:
-            block = min(rng.next(9.0, 15.0), seg["length"] - 6.0 - cursor)
-            if block < 6.0:
+
+def check_floor_seams(segments):
+    """꺾임에서 앞뒤 구간 바닥 높이가 얼마나 벌어지는지. 0.45m를 넘으면 발밑이 꺾인다."""
+    worst = 0.0
+    worst_at = ""
+    for i in range(len(segments) - 1):
+        for side in (-1, 1):
+            m = miter(segments, i, i + 1, side)
+            if not m:
+                continue
+            da, db = m
+            step = abs(height_at(segments[i], da) - height_at(segments[i + 1], db))
+            if step > worst:
+                worst = step
+                worst_at = f"{segments[i]['name']}-{segments[i + 1]['name']} {'좌' if side < 0 else '우'}"
+            if step > 0.45:
+                fail(f"바닥 이음매 {segments[i]['name']}-{segments[i + 1]['name']} {'좌' if side < 0 else '우'}에서 "
+                     f"높이가 {step:.2f}m 벌어집니다")
+    notes.append(f"바닥 이음매: 꺾임마다 두 구간 지면 높이 차 최대 {worst:.2f}m({worst_at}) — 평균 높이로 맞물림")
+
+
+def chevrons(segments):
+    quads = []
+    for i, seg in enumerate(segments):
+        half = seg["width"] * 0.5
+        sl, sr, el, er = leg_corners(segments, i)
+        quads.append([side_point(seg, sl, -half), side_point(seg, sr, half),
+                      side_point(seg, er, half), side_point(seg, el, -half)])
+    return quads
+
+
+def wall_runs(segments, thickness, wall_seam=0.0):
+    """PrototypeBootstrap.BuildAlleyWalls와 같은 순서로 벽 줄을 만든다."""
+    runs = []
+    for i, seg in enumerate(segments):
+        sl, sr, el, er = leg_corners(segments, i)
+        for side in (-1, 1):
+            d0 = sl if side < 0 else sr
+            d1 = el if side < 0 else er
+            if i > 0 and d0 < 0.0:
+                d0 -= thickness * 0.5
+            if i < len(segments) - 1 and d1 > seg["length"]:
+                d1 += thickness * 0.5
+            if d1 - d0 <= 0.05:
+                continue
+            origin = side_point(seg, 0.0, side * seg["width"] * 0.5)
+            runs.append({
+                "owner": i,
+                "kind": "side",
+                "side": side,
+                "origin": origin,
+                "u": seg["forward"],
+                "n": (right_normal(seg)[0] * side, right_normal(seg)[1] * side),
+                "d0": d0,
+                "d1": d1,
+            })
+
+    first, last = segments[0], segments[-1]
+    for seg, distance, normal_sign in ((first, 0.0, -1.0), (last, last["length"], 1.0)):
+        half = seg["width"] * 0.5
+        runs.append({
+            "owner": 0 if normal_sign < 0 else len(segments) - 1,
+            "kind": "cap",
+            "side": 0,
+            "origin": side_point(seg, distance, -half - thickness),
+            "u": right_normal(seg),
+            "n": (seg["forward"][0] * normal_sign, seg["forward"][1] * normal_sign),
+            "d0": 0.0,
+            "d1": seg["width"] + thickness * 2.0,
+        })
+    return runs
+
+
+def quad_inset(quad, point):
+    """사변형 안쪽으로 들어간 깊이(m). 밖이면 음수."""
+    depth = 1e9
+    for i in range(4):
+        a = quad[i]
+        b = quad[(i + 1) % 4]
+        cr = cross2((b[0] - a[0], b[1] - a[1]), (point[0] - a[0], point[1] - a[1]))
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length <= 1e-9:
+            continue
+        depth = min(depth, cr / length)
+    return depth
+
+
+def check_walls(segments, thickness):
+    runs = wall_runs(segments, thickness)
+    quads = chevrons(segments)
+
+    # 1) 벽이 골목 안으로 들어오지 않는지 (안쪽 면이 보행 영역 안쪽에 있으면 안 된다)
+    #    폭이 바뀌는 꺾임 모서리에서는 몇 cm가 겹치는 것이 정상이라 15cm까지만 봐준다.
+    intrude = 0
+    deepest = 0.0
+    for run in runs:
+        length = run["d1"] - run["d0"]
+        steps = max(2, int(length / 0.5))
+        for s in range(steps + 1):
+            d = run["d0"] + length * s / steps
+            p = (run["origin"][0] + run["u"][0] * d, run["origin"][1] + run["u"][1] * d)
+            for q in quads:
+                depth = quad_inset(q, p)
+                if depth > deepest:
+                    deepest = depth
+                if depth > 0.15:
+                    intrude += 1
+                    break
+    if intrude:
+        fail(f"벽 {intrude}줄이 골목 안쪽으로 {deepest:.2f}m 들어와 있습니다")
+    else:
+        notes.append(f"벽 안쪽 면이 골목으로 들어온 최대 깊이 {max(0.0, deepest) * 100:.0f}cm (꺾임 모서리 여유)")
+
+    # 2) 같은 선 위에서 두 벽이 겹치지 않는지
+    duplicates = 0
+    for i in range(len(runs)):
+        for j in range(i + 1, len(runs)):
+            a, b = runs[i], runs[j]
+            cross = abs(cross2(a["u"], b["u"]))
+            if cross > 1e-6:
+                continue
+            px = b["origin"][0] - a["origin"][0]
+            pz = b["origin"][1] - a["origin"][1]
+            perpendicular = abs(px * a["u"][1] - pz * a["u"][0])
+            if perpendicular > 0.02:
+                continue
+            tb0 = px * a["u"][0] + pz * a["u"][1]
+            tb1 = tb0 + (b["d1"] - b["d0"])
+            overlap = min(a["d1"], tb1) - max(a["d0"], tb0)
+            if overlap > 0.05:
+                duplicates += 1
+                fail(f"벽 {a['owner']}({a['kind']}{a['side']:+d})와 {b['owner']}({b['kind']}{b['side']:+d})가 "
+                     f"{overlap:.2f}m 겹칩니다")
+    if duplicates == 0:
+        notes.append(f"벽 {len(runs)}줄: 골목 침범 0, 같은 선 위 겹침 0")
+
+    # 3) 통로가 벽으로 닫혀 있는지 (바깥에서 안이 보이는 빈틈 0)
+    leaks, clusters = leak_cells(quads, runs, thickness, 0.2)
+    if leaks:
+        fail(f"벽 빈틈 {leaks}칸({len(clusters)}곳): " + ", ".join(f"({x:.1f}, {z:.1f})" for x, z in clusters[:6]))
+    else:
+        notes.append("벽 닫힘: 바깥에서 골목 안이 보이는 빈틈 0칸 (0.2m 격자)")
+
+
+def leak_cells(quads, runs, thickness, res):
+    import numpy as np
+
+    xs = [p[0] for q in quads for p in q]
+    zs = [p[1] for q in quads for p in q]
+    x0, x1 = min(xs) - 4, max(xs) + 4
+    z0, z1 = min(zs) - 4, max(zs) + 4
+    nx = int((x1 - x0) / res) + 2
+    nz = int((z1 - z0) / res) + 2
+    X = (x0 + np.arange(nx, dtype=np.float32) * res)[None, :]
+    Z = (z0 + np.arange(nz, dtype=np.float32) * res)[:, None]
+
+    walk = np.zeros((nz, nx), bool)
+    for q in quads:
+        inside = np.ones((nz, nx), bool)
+        for i in range(4):
+            a = q[i]
+            b = q[(i + 1) % 4]
+            cr = (b[0] - a[0]) * (Z - a[1]) - (b[1] - a[1]) * (X - a[0])
+            inside &= cr >= -1e-6
+        walk |= inside
+
+    wall = np.zeros((nz, nx), bool)
+    for run in runs:
+        o = run["origin"]
+        u = run["u"]
+        n = run["n"]
+        sd = (X - o[0]) * u[0] + (Z - o[1]) * u[1]
+        nd = (X - o[0]) * n[0] + (Z - o[1]) * n[1]
+        wall |= (sd >= run["d0"] - 1e-4) & (sd <= run["d1"] + 1e-4) & (nd >= -1e-4) & (nd <= thickness + 1e-4)
+
+    blocked = walk | wall
+    seen = np.zeros((nz, nx), bool)
+    stack = []
+    for i in range(nx):
+        for j in (0, nz - 1):
+            if not blocked[j, i]:
+                seen[j, i] = True
+                stack.append((j, i))
+    for j in range(nz):
+        for i in (0, nx - 1):
+            if not blocked[j, i] and not seen[j, i]:
+                seen[j, i] = True
+                stack.append((j, i))
+    while stack:
+        j, i = stack.pop()
+        for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nj, ni = j + dj, i + di
+            if 0 <= nj < nz and 0 <= ni < nx and not blocked[nj, ni] and not seen[nj, ni]:
+                seen[nj, ni] = True
+                stack.append((nj, ni))
+
+    leak = np.zeros((nz, nx), bool)
+    leak[1:-1, 1:-1] = walk[1:-1, 1:-1] & (seen[:-2, 1:-1] | seen[2:, 1:-1] | seen[1:-1, :-2] | seen[1:-1, 2:])
+    ys, xsi = np.nonzero(leak)
+    points = [(x0 + float(i) * res, z0 + float(j) * res) for j, i in zip(ys, xsi)]
+
+    clusters = []
+    for p in points:
+        for c in clusters:
+            if math.hypot(p[0] - c[0], p[1] - c[1]) < 3.0:
                 break
-
-            for side in (-1, 1):
-                depth = rng.next(7.0, 9.0) if seg["width"] < 10.0 else rng.next(9.0, 11.5)
-                if seg_zone == "Avenue":
-                    height = rng.next(10.0, 15.0)
-                elif seg_zone == "Villa":
-                    height = rng.next(9.0, 13.0)
-                else:
-                    height = rng.next(7.0, 12.0)
-
-                lateral = side * (seg["width"] * 0.5 + 1.2 + depth * 0.5)
-                center = side_point(seg, cursor + block * 0.5, lateral)
-                forward = seg["forward"]
-
-                candidate = make_obb(center, forward, block * 0.5, depth * 0.5)
-
-                if any(obb_overlap(candidate, rect(other), 0.6) for other in segments):
-                    continue
-                if any(obb_overlap(candidate, other, 0.4) for other in placed):
-                    continue
-
-                placed.append(dict(candidate, seg=seg["name"], side=side, length=block,
-                                   depth=depth, height=height, cursor=cursor,
-                                   lateral=lateral))
-
-            cursor += block + rng.next(1.1, 2.4)
-            index += 1
-
-        start_distance += seg["length"]
-
-    return placed
-
-
-def obb_of(build):
-    return make_obb(build["center"], build["forward"], build["half_length"], build["half_width"])
-
-
-def check_buildings(segments, src):
-    placed = simulate_buildings(segments, src)
-    if not placed:
-        fail("건물이 하나도 배치되지 않았습니다")
-
-    for i, b in enumerate(placed):
-        for other in segments:
-            if obb_overlap(obb_of(b), rect(other)):
-                fail(f"건물 {b['seg']} {b['side']:+d} {b['cursor']:.0f}m가 {other['name']} 골목을 막습니다")
-        for j in range(i):
-            c = placed[j]
-            if obb_overlap(obb_of(b), obb_of(c)):
-                fail(f"건물 {b['seg']} {b['side']:+d} {b['cursor']:.0f}m와 {c['seg']} {c['side']:+d} {c['cursor']:.0f}m가 겹칩니다")
-        seg = next(s for s in segments if s["name"] == b["seg"])
-        clearance = abs(b["lateral"]) - b["depth"] * 0.5 - seg["width"] * 0.5
-        if clearance < 0.6:
-            fail(f"건물 {b['seg']} {b['side']:+d} {b['cursor']:.0f}m가 벽면에서 {clearance:.2f}m밖에 안 떨어졌습니다")
-
-    heights = [b["height"] for b in placed]
-    notes.append(f"건물 {len(placed)}동: 골목·다른 건물 침범 0, 벽면 이격 +±1.2m 이상, 높이 {min(heights):.1f}~{max(heights):.1f}m")
-
-
-def check_zones(segments, src):
-    ends = {}
-    total = 0.0
-    for seg in segments:
-        total += seg["length"]
-        ends[seg["name"]] = total
-    z1 = fnum(re.search(r"Zone1End\s*=\s*([\d.f]+)", src).group(1))
-    z2 = fnum(re.search(r"Zone2End\s*=\s*([\d.f]+)", src).group(1))
-    z3 = fnum(re.search(r"Zone3End\s*=\s*([\d.f]+)", src).group(1))
-    for name, value in (("Zone1End", z1), ("Zone2End", z2), ("Zone3End", z3)):
-        if not any(abs(value - e) < TOL for e in ends.values()):
-            fail(f"{name}={value}가 구간 경계가 아닙니다: {sorted(set(ends.values()))}")
-    notes.append(f"구역 경계 118 / 413 / 684m = 구간 경계와 일치")
+        else:
+            clusters.append(p)
+    return len(points), clusters
 
 
 def check_checkpoints(segments, src):
@@ -396,7 +559,7 @@ def check_doors(segments, src):
     for i in range(count):
         for j in range(i + 1, count):
             if abs(distances[i] - distances[j]) < door_width + 0.5:
-                fail(f"현관문 {i}번과 {j}번이 {abs(distances[i]-distances[j])}m 간격으로 겹칩니다")
+                fail(f"현관문 {i}번과 {j}번이 {abs(distances[i] - distances[j])}m 간격으로 겹칩니다")
 
     notes.append(f"현관문 4개(진짜 {real}번, {distances[real]}m) — 간격 {sorted(distances)}")
 
@@ -412,64 +575,6 @@ def check_fake_door_judgement(segments, src, fake_src):
     if lateral * 2 >= spacing:
         fail(f"가짜 문 좌우 판정 폭이 문 간격 {spacing}m를 넘어 이웃 문과 겹칩니다")
     notes.append(f"가짜 문: 정면 {reach}m/좌우 {lateral}m → 한가운데(반폭 {last_half}m)에서는 미작동, 문 간격 {spacing}m")
-
-
-def wall_lines(seg):
-    """구간 하나가 세우는 벽 선 4개: 양옆 사이드 2 + 시작·끝 단면 2."""
-    fx, fz = seg["forward"]
-    rx, rz = right_normal(seg)
-    sx, _, sz = seg["start"]
-    ex, _, ez = seg["end"]
-    half = seg["width"] * 0.5
-    lines = []
-    for side in (-1, 1):
-        lines.append(((sx + rx * half * side, sz + rz * half * side),
-                      (ex + rx * half * side, ez + rz * half * side), f"side{side:+d}"))
-    lines.append(((sx - rx * half, sz - rz * half), (sx + rx * half, sz + rz * half), "capStart"))
-    lines.append(((ex - rx * half, ez - rz * half), (ex + rx * half, ez + rz * half), "capEnd"))
-    return lines
-
-
-def check_wall_overlap(segments):
-    duplicates = 0
-    crossings = 0
-    for i in range(len(segments)):
-        for j in range(i + 1, len(segments)):
-            for (a1, a2, an) in wall_lines(segments[i]):
-                for (b1, b2, bn) in wall_lines(segments[j]):
-                    dax, daz = a2[0] - a1[0], a2[1] - a1[1]
-                    dbx, dbz = b2[0] - b1[0], b2[1] - b1[1]
-                    la = math.hypot(dax, daz)
-                    lb = math.hypot(dbx, dbz)
-                    cross = (dax * dbz - daz * dbx) / (la * lb)
-                    if abs(cross) > 1e-6:
-                        # 수직 교차: 두 선분이 실제로 만나는지
-                        def between(p, q, r):
-                            return min(p[0], q[0]) - 1e-6 <= r[0] <= max(p[0], q[0]) + 1e-6 and \
-                                min(p[1], q[1]) - 1e-6 <= r[1] <= max(p[1], q[1]) + 1e-6
-                        # a선 기준 b선 교점
-                        t = ((b1[0] - a1[0]) * dbz - (b1[1] - a1[1]) * dbx) / (dax * dbz - daz * dbx)
-                        point = (a1[0] + dax * t, a1[1] + daz * t)
-                        if 0.0 <= t <= 1.0 and between(b1, b2, point):
-                            crossings += 1
-                        continue
-
-                    # 평행: 같은 직선 위인지 + 구간이 겹치는지
-                    ux, uz = dax / la, daz / la
-                    px, pz = b1[0] - a1[0], b1[1] - a1[1]
-                    perpendicular = abs(px * uz - pz * ux)
-                    if perpendicular > 0.02:
-                        continue
-                    ta1, ta2 = 0.0, la
-                    tb1 = px * ux + pz * uz
-                    tb2 = tb1 + lb
-                    overlap = min(ta2, tb2) - max(ta1, tb1)
-                    if overlap > 0.05:
-                        duplicates += 1
-                        fail(f"{segments[i]['name']}({an})와 {segments[j]['name']}({bn})의 벽이 {overlap:.2f}m 겹칩니다")
-
-    if duplicates == 0:
-        notes.append(f"벽 중복 0건 (코너 교차 {crossings}곳은 벽이 만나는 정상 이음매)")
 
 
 def check_csharp_syntax():
@@ -498,7 +603,8 @@ def check_csharp_syntax():
             bad += 1
             fail(f"{path}: C# 구문 오류 노드 {errors}개")
 
-    notes.append(f"C# 구문: {len(files)}개 파일 오류 0")
+    if bad == 0:
+        notes.append(f"C# 구문: {len(files)}개 파일 오류 0")
 
 
 def main():
@@ -514,14 +620,20 @@ def main():
     if abs(course_length - total) > TOL:
         fail(f"CourseLength 상수 {course_length}가 실제 합 {total}과 다릅니다")
 
+    thickness = fnum(re.search(r"WallThickness\s*=\s*([\d.f]+)", src).group(1))
+    height_match = [fnum(v) for v in re.findall(r"WallHeight\s*=\s*([\d.f]+)", src)]
+    if len(height_match) != 1:
+        fail("WallHeight 상수가 하나가 아닙니다 — 구간마다 다른 벽 높이가 남아 있습니다")
+
+    check_trace(segments)
     check_turns(segments)
     check_clearance(segments)
-    check_buildings(segments, src)
-    check_zones(segments, src)
+    check_elevation(segments)
+    check_floor_seams(segments)
+    check_walls(segments, thickness)
     check_checkpoints(segments, src)
     check_doors(segments, src)
     check_fake_door_judgement(segments, src, open(FAKE, encoding="utf-8").read())
-    check_wall_overlap(segments)
     check_csharp_syntax()
 
     home = open(HOME, encoding="utf-8").read()
@@ -532,9 +644,9 @@ def main():
     print("── 코스 요약 ──")
     acc = 0.0
     for i, seg in enumerate(segments):
-        print(f"  {i+1}. {seg['name']}  {acc:6.1f}~{acc+seg['length']:6.1f}m  "
+        print(f"  {i + 1:2d}. {seg['name']}  {acc:6.1f}~{acc + seg['length']:6.1f}m  "
               f"길이 {seg['length']:6.1f}m  폭 {seg['width']:4.1f}m  "
-              f"yaw {seg['yaw']:6.1f}°  지면 {seg['start'][1]:.1f}→{seg['end'][1]:.1f}m")
+              f"yaw {seg['yaw']:7.1f}°  지면 {seg['start'][1]:5.1f}→{seg['end'][1]:5.1f}m")
         acc += seg["length"]
     print(f"  총 연장 {total:.1f}m\n")
 
@@ -547,7 +659,7 @@ def main():
             print(f"  ✗ {f}")
         return 1
 
-    print("정적 검증 통과: 구간 연결·꺾임·겹침·건물 여유·체크포인트·현관문 0건 문제")
+    print("정적 검증 통과: 궤적·구간 연결·꺾임·겹침·고도·벽 닫힘·체크포인트·현관문 0건 문제")
     return 0
 
 
