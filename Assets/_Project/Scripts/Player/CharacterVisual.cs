@@ -59,6 +59,9 @@ namespace Velo.StumbleHome.Player
         /// <summary>0 걷기 ~ 1 완전 질주. 달릴 때만 상체를 앞으로 폭 숙이고 팔을 뒤로 날린다.</summary>
         public float SprintAmount { get; set; }
 
+        /// <summary>0~1 질주 피로. 높을수록 숨이 차 허덕이는 자세(상체 앞숙·어깨 들썩임·팔 흔들림·고개 끄덕임)가 된다.</summary>
+        public float SprintFatigue { get; set; }
+
         /// <summary>펀치 반작용 회전각(도).</summary>
         public float SpinAngle { get; set; }
 
@@ -139,6 +142,7 @@ namespace Velo.StumbleHome.Player
         private float _fallRollSign = 1f;
         private float _impactTimer = 99f;
         private float _walkCycle;
+        private float _pantCycle;
 
         private void Awake()
         {
@@ -663,6 +667,11 @@ namespace Velo.StumbleHome.Player
 
             float loco = Mathf.Clamp01(Locomotion);
             float sprint = Mathf.Clamp01(SprintAmount);
+            // 숨이 차면 숨소리 없이도 보이게 — 어깨와 고개가 빨라진 박자로 들썩이고 팔이 더 흔들린다.
+            float fatigue = Mathf.Clamp01(SprintFatigue);
+            _pantCycle += dt * Mathf.Lerp(2.1f, 5.6f, fatigue);
+            float pantHeave = Mathf.Sin(_pantCycle) * fatigue;
+            float pantNod = Mathf.Sin(_pantCycle * 2f) * fatigue;
             float horizSpeed = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z).magnitude;
             // 술 취한 엇박자 보폭: 일정한 행진이 아니라 Perlin 노이즈로 보폭 리듬이 들쭉날쭉하다.
             float drunkGaitJitter = Mathf.Lerp(0.72f, 1.35f, Mathf.PerlinNoise(_time * 2.4f + _wobbleSeed, 3.7f));
@@ -699,7 +708,7 @@ namespace Velo.StumbleHome.Player
             float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 26f * (0.25f + urgency + loco * 0.3f);
             // 질주 중에는 좌우로 더 크게 쏠리며 휘청인다(직진보다 옆으로 튀는 맛).
             float sprintWobble = (Mathf.PerlinNoise(_time * 2.8f + _wobbleSeed, 6.6f) * 2f - 1f) * 46f * sprint * loco;
-            float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.8f + _wobbleSeed) * 2f - 1f) * (28f + urgency * 40f + panicWave * 28f) * (standing + loco * 0.8f);
+            float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.8f + _wobbleSeed) * 2f - 1f) * (28f + urgency * 40f + panicWave * 28f) * (standing + loco * 0.8f) * (1f + fatigue * 0.55f);
             float panicLift = (Mathf.Abs(_smoothedBalance) * 28f + urgency * 34f + panicWave * 26f * loco) * _activeStrength;
             float kickAngle = KickBlend * -84f;
 
@@ -723,13 +732,13 @@ namespace Velo.StumbleHome.Player
             float pushUpReach = IsGettingUp ? -65f : 0f;
             // 질주할 때도 팔을 등뒤로 날리지 않고, 사람처럼 팔꿈치를 굽힌 체로 앞뒤로 흔든다.
             float sprintArmSweep = sprint * loco;
-            Quaternion targetArmL = Quaternion.Euler(-swing * 1.25f + armFlail - panicWave * 42f * loco + pushUpReach + sprintArmSweep * 14f, 0f, 30f + _smoothedBalance * 28f + panicLift + loco * 22f - sprintArmSweep * 10f);
-            Quaternion targetArmR = Quaternion.Euler(swing * 0.65f - armFlail * 0.75f - 36f - panicWave * 22f * loco + pushUpReach + sprintArmSweep * 10f, 0f, -26f + _smoothedBalance * 24f - panicLift + sprintArmSweep * 9f);
+            Quaternion targetArmL = Quaternion.Euler(-swing * 1.25f + armFlail - panicWave * 42f * loco + pushUpReach + sprintArmSweep * 14f + pantHeave * 7f, 0f, 30f + _smoothedBalance * 28f + panicLift + loco * 22f - sprintArmSweep * 10f + pantHeave * 13f);
+            Quaternion targetArmR = Quaternion.Euler(swing * 0.65f - armFlail * 0.75f - 36f - panicWave * 22f * loco + pushUpReach + sprintArmSweep * 10f + pantHeave * 7f, 0f, -26f + _smoothedBalance * 24f - panicLift + sprintArmSweep * 9f - pantHeave * 13f);
             Quaternion targetElbowL = Quaternion.Euler(-24f - Mathf.Clamp01(Mathf.Cos(_walkCycle)) * (42f + 22f * sprint) * loco - panicWave * 22f, 0f, 0f);
             Quaternion targetElbowR = Quaternion.Euler(-68f - Mathf.Clamp01(-Mathf.Cos(_walkCycle)) * (22f + 30f * sprint) * loco, 0f, 0f);
 
-            float headRoll = Mathf.Sin(_time * 2.3f) * (11f + urgency * 14f + loco * 12f) + _smoothedBalance * 22f;
-            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.9f) * (9f + urgency * 10f + loco * 11f) - panicWave * 18f * loco + sprintArmSweep * 9f;
+            float headRoll = Mathf.Sin(_time * 2.3f) * (11f + urgency * 14f + loco * 12f) + _smoothedBalance * 22f + pantNod * 5f;
+            float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.9f) * (9f + urgency * 10f + loco * 11f) - panicWave * 18f * loco + sprintArmSweep * 9f + pantNod * 8f;
             Quaternion targetHead = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.8f) * (12f + urgency * 12f + loco * 10f), headRoll);
 
             if (wasa > 0.001f || carry > 0.001f)
@@ -806,7 +815,7 @@ namespace Velo.StumbleHome.Player
             float stepWeightShift = Mathf.Cos(_walkCycle) * 0.22f * loco;
             Vector3 targetUp = (Vector3.up
                 + leanSide * (_smoothedBalance * 0.28f + nSide * swayAmount + stepWeightShift)
-                + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco - KickBlend * 0.25f - wasaClinch * wasa * 0.14f - wasaHook * wasa * 0.10f - wasaPull * wasa * 0.42f + carry * 0.10f)).normalized;
+                + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco + 0.10f * fatigue * loco - KickBlend * 0.25f - wasaClinch * wasa * 0.14f - wasaHook * wasa * 0.10f - wasaPull * wasa * 0.42f + carry * 0.10f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
             _pelvisBody.AddTorque(uprightAxis * (340f * _activeStrength) - _pelvisBody.angularVelocity * 20f, ForceMode.Acceleration);

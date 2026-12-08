@@ -22,6 +22,7 @@ namespace Velo.StumbleHome.UI
         private static readonly Color PanelColor = new Color(0.04f, 0.05f, 0.07f, 0.66f);
         private static readonly Color AccentColor = new Color(0.13f, 0.77f, 0.37f);
         private static readonly Color WarnColor = new Color(0.98f, 0.75f, 0.18f);
+        private static readonly Color OrangeColor = new Color(0.98f, 0.52f, 0.10f);
         private static readonly Color DangerColor = new Color(0.92f, 0.26f, 0.26f);
         private static readonly Color DimColor = new Color(0.72f, 0.78f, 0.86f);
 
@@ -60,6 +61,7 @@ namespace Velo.StumbleHome.UI
             DrawObjectives(width);
             DrawControls(height);
             DrawStateMessage(width, height);
+            DrawSprintFatigue(width, height);
             DrawFallToast(width, height);
             DrawCheckpointToast(width, height);
 
@@ -230,6 +232,36 @@ namespace Velo.StumbleHome.UI
 
             _center.normal.textColor = color;
             GUI.Label(new Rect(width * 0.5f - 260f, height - 190f, 520f, 34f), message, _center);
+        }
+
+        /// <summary>
+        /// 휘청 게이지 — 계속 달려 숨이 찰수록 차오르고, 가득 차면 발이 꼬여 앞으로 자빠진다.
+        /// 달리지 않으면 사라지므로 평소 화면을 가리지 않는다.
+        /// </summary>
+        private void DrawSprintFatigue(float width, float height)
+        {
+            float fatigue = Mathf.Clamp01(player.SprintFatigue);
+            if (fatigue <= 0.12f) return;
+
+            Rect bar = new Rect(width * 0.5f - 130f, height - 84f, 260f, 9f);
+            DrawRect(new Rect(bar.x - 2f, bar.y - 2f, bar.width + 4f, bar.height + 4f), new Color(0f, 0f, 0f, 0.5f));
+            DrawRect(bar, new Color(1f, 1f, 1f, 0.14f));
+
+            // 차오를수록 노랑 → 주황 → 빨강.
+            Color fill = fatigue < 0.5f
+                ? Color.Lerp(WarnColor, OrangeColor, fatigue / 0.5f)
+                : Color.Lerp(OrangeColor, DangerColor, (fatigue - 0.5f) / 0.5f);
+
+            bool critical = fatigue >= 0.82f;
+            if (critical) fill.a = 0.62f + 0.38f * Mathf.Abs(Mathf.Sin(Time.time * 9f));
+            DrawRect(new Rect(bar.x, bar.y, bar.width * fatigue, bar.height), fill);
+
+            if (!critical) return;
+
+            _small.normal.textColor = DangerColor;
+            _small.alignment = TextAnchor.UpperCenter;
+            GUI.Label(new Rect(width * 0.5f - 130f, bar.y - 22f, 260f, 20f), "STUMBLING!", _small);
+            _small.alignment = TextAnchor.UpperLeft;
         }
 
         private void DrawFallToast(float width, float height)

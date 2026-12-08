@@ -46,6 +46,30 @@ namespace Velo.StumbleHome.Player
         [SerializeField, Min(1f)] private float jumpVelocity = 5.8f;
         [SerializeField] private float gravity = -22f;
 
+        [Header("질주 피로 (휘청 게이지)")]
+        [Tooltip("계속 달리면 차오르는 휘청 게이지 0~1. 다 차면 발이 꼬여 앞으로 자빠진다.")]
+        [SerializeField, Range(0f, 1f)] private float sprintFatigue;
+        [Tooltip("만취 최대에서 게이지가 가득 차 자빠지기까지 걸리는 시간(초).")]
+        [SerializeField, Min(0.5f)] private float sprintIrritableSeconds = 3.5f;
+        [Tooltip("멀쩡할 때(SwayScale 0) 게이지가 가득 차기까지 걸리는 시간(초).")]
+        [SerializeField, Min(0.5f)] private float sprintFatigueMaxSeconds = 9f;
+        [Tooltip("달리기를 놓았을 때 게이지가 줄어드는 속도(1/초).")]
+        [SerializeField, Min(0f)] private float sprintFatigueDecayPerSecond = 0.22f;
+        [Tooltip("달리기를 놓은 뒤 감소가 시작되기까지의 유예(초).")]
+        [SerializeField, Min(0f)] private float sprintFatigueGrace = 0.45f;
+        [Tooltip("넘어진 뒤 남는 게이지. 즉시 또 넘어지지 않게 한다.")]
+        [SerializeField, Range(0f, 1f)] private float sprintFatigueResetAfterFall = 0.3f;
+        [Tooltip("숙취해소제 버프 중(휘청 없음) 게이지가 줄어드는 속도(1/초).")]
+        [SerializeField, Min(0f)] private float sprintFatigueSoberDecayPerSecond = 0.6f;
+        [Tooltip("게이지가 높을수록 중심 쏠림이 커지는 배율 가산. 배율 = 1 + 게이지 × 이 값.")]
+        [SerializeField, Min(0f)] private float sprintFatigueDriftBoost = 0.7f;
+        [Tooltip("게이지가 가득 찼을 때 앞으로 자빠지며 실리는 전진 충격량.")]
+        [SerializeField, Min(0f)] private float sprintFatigueFallForwardForce = 3.2f;
+        [Tooltip("게이지가 가득 찼을 때 실리는 위쪽 충격량(발이 뜨며 고꾸라지는 느낌).")]
+        [SerializeField, Min(0f)] private float sprintFatigueFallLiftForce = 0.4f;
+        [Tooltip("게이지가 가득 찼을 때 몸통을 전방으로 굴리는 토크.")]
+        [SerializeField, Min(0f)] private float sprintFatigueFallTorque = 2.2f;
+
         [Header("중심 · 비틀거림")]
         [Tooltip("가만히 서 있을 때 넘어지기까지 걸리는 시간(초). 자전거 원리.")]
         [SerializeField, Min(0.1f)] private float idleFallDelay = 1.5f;
@@ -174,6 +198,9 @@ namespace Velo.StumbleHome.Player
         /// <summary>-1(왼쪽) ~ 1(오른쪽) 중심 쏠림.</summary>
         public float Balance => _balance;
 
+        /// <summary>0~1 질주 피로(휘청 게이지). 1이면 발이 꼬여 앞으로 자빠진다.</summary>
+        public float SprintFatigue => sprintFatigue;
+
         public float PunchCooldownRemaining => _punchCooldownRemaining;
         public float PunchCooldownRatio => punchCooldown <= 0f ? 1f : 1f - Mathf.Clamp01(_punchCooldownRemaining / punchCooldown);
         public string LastFallReason => _lastFallReason;
@@ -214,6 +241,8 @@ namespace Velo.StumbleHome.Player
         private bool _extWasaBari;
         private bool _extLiftPressed;
         private float _extCameraYaw;
+        private bool _fatiguePumping;
+        private float _sprintFatigueGraceTimer;
 
         public void SetSimulationEnabled(bool enabled)
         {
@@ -340,10 +369,14 @@ namespace Velo.StumbleHome.Player
             float dt = Time.deltaTime;
             TickTimers(dt);
 
+            // 질주 피로는 상태와 무관하게 매 프레임 갱신한다(차는 조건은 TickWalking이 세운다).
+            _fatiguePumping = false;
+
             // 누군가 등에 업고 있으면 조작은 막히고 운반자 등 위에 축 늘어져 따라간다.
             if (_isCarried)
             {
                 TickBeingCarried();
+                TickSprintFatigue(dt);
                 UpdateVisual();
                 return;
             }
@@ -372,6 +405,7 @@ namespace Velo.StumbleHome.Player
                     break;
             }
 
+            TickSprintFatigue(dt);
             UpdateVisual();
             RespawnIfOutOfBounds();
         }
@@ -501,12 +535,17 @@ namespace Velo.StumbleHome.Player
             }
             _wasGrounded = !airborne;
 
+            // 지면에서 실제로 달리는 동안에만 휘청 게이지가 찬다(공중·업기·무방비는 제외).
+            _fatiguePumping = sprinting && !airborne && !carrying && !vulnerable && _sprintRamp > 0.5f;
+
             // 1) 중심 흐트러짐 — 계속 걸어야 안 넘어진다.
             float noise = Mathf.PerlinNoise(Time.time * swaySpeed, 0.37f) * 2f - 1f;
             float drift = noise * driftSpeed * stagger;
             if (centering) drift *= centerSwayFactor;
             if (grabbing) drift *= grabSwayFactor;
             if (sprinting) drift *= sprintSwayMultiplier;
+            // 질주 피로가 쌓일수록 중심이 더 크게 쏠린다 — 위험을 몸으로 느끼게.
+            drift *= 1f + sprintFatigue * sprintFatigueDriftBoost;
 
             _balance += drift * dt;
 
@@ -776,6 +815,10 @@ namespace Velo.StumbleHome.Player
             _idleTimer = 0f;
             _balance = 0f;
             _pendingSelfFall = 0f;
+            // 넘어지면 휘청 게이지를 크게 덜어 즉시 또 자빠지지 않게 한다.
+            sprintFatigue = Mathf.Clamp01(sprintFatigueResetAfterFall);
+            _sprintFatigueGraceTimer = sprintFatigueGrace;
+            _fatiguePumping = false;
             _grabAnchor = null;
             ClearWasaBariState();
             _isCarried = false;
@@ -897,6 +940,8 @@ namespace Velo.StumbleHome.Player
             _taserRemaining = 0f;
             _balance = 0f;
             _idleTimer = 0f;
+            sprintFatigue = 0f;
+            _sprintFatigueGraceTimer = 0f;
             _grabAnchor = null;
             ClearWasaBariState();
             _isCarried = false;
@@ -1438,6 +1483,69 @@ namespace Velo.StumbleHome.Player
 
         private float SwayScale => drunkMeter != null ? drunkMeter.SwayScale : 0.45f;
 
+        /// <summary>
+        /// 질주 피로 갱신. 차는 속도는 취기에 비례하고(SwayScale), 숙취해소제 중에는 차지 않고 빨리 준다.
+        /// 네트워크 클라이언트도 같은 계산을 하지만 판정(넘어짐)은 호스트에서만 일어난다.
+        /// </summary>
+        private void TickSprintFatigue(float dt)
+        {
+            bool soberPace = SwayScale <= 0.01f;
+
+            if (_fatiguePumping && !soberPace)
+            {
+                float fillSeconds = Mathf.Lerp(sprintFatigueMaxSeconds, sprintIrritableSeconds, SwayScale);
+                sprintFatigue = Mathf.Clamp01(sprintFatigue + dt / Mathf.Max(0.1f, fillSeconds));
+                _sprintFatigueGraceTimer = sprintFatigueGrace;
+
+                if (sprintFatigue >= 1f)
+                {
+                    CollapseFromSprintFatigue();
+                }
+
+                return;
+            }
+
+            if (soberPace)
+            {
+                _sprintFatigueGraceTimer = 0f;
+                sprintFatigue = Mathf.MoveTowards(sprintFatigue, 0f, sprintFatigueSoberDecayPerSecond * dt);
+                return;
+            }
+
+            if (_sprintFatigueGraceTimer > 0f)
+            {
+                _sprintFatigueGraceTimer = Mathf.Max(0f, _sprintFatigueGraceTimer - dt);
+                return;
+            }
+
+            sprintFatigue = Mathf.MoveTowards(sprintFatigue, 0f, sprintFatigueDecayPerSecond * dt);
+        }
+
+        /// <summary>게이지가 가득 찼다 — 다리가 풀려 앞으로 고꾸라진다.</summary>
+        private void CollapseFromSprintFatigue()
+        {
+            sprintFatigue = 1f;
+            _sprintFatigueGraceTimer = 0f;
+
+            Vector3 forward = BodyForward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.0001f ? forward.normalized : transform.forward;
+
+            Vector3 impulse = forward * sprintFatigueFallForwardForce + Vector3.up * sprintFatigueFallLiftForce;
+            KnockDown("Ran too long - legs gave out", impulse);
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                // 몸통이 앞으로 고꾸라지도록 오른쪽 축으로 굴린다(뒤로 젖혀지지 않게).
+                Vector3 pitchAxis = Vector3.Cross(Vector3.up, forward);
+                visual.AddPelvisImpulse(impulse);
+                visual.AddPelvisTorque(pitchAxis * sprintFatigueFallTorque
+                    + new Vector3(UnityEngine.Random.Range(-0.5f, 0.5f), UnityEngine.Random.Range(-0.9f, 0.9f), 0f));
+            }
+
+            if (_audio != null) _audio.PlaySprintCollapse();
+        }
+
         private void UpdateVisual()
         {
             if (visual == null) return;
@@ -1454,6 +1562,7 @@ namespace Velo.StumbleHome.Player
             visual.FallBlend = fallBlend;
             visual.IsGettingUp = _state == MotionState.GettingUp;
             visual.SprintAmount = _sprintRamp;
+            visual.SprintFatigue = sprintFatigue;
             visual.Locomotion = _state == MotionState.Walking
                 ? new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * Mathf.Lerp(1f, sprintMultiplier, _sprintRamp))
                 : 0f;
@@ -1482,6 +1591,8 @@ namespace Velo.StumbleHome.Player
             _state = MotionState.RoundOver;
             _grabAnchor = null;
             _idleTimer = 0f;
+            sprintFatigue = 0f;
+            _sprintFatigueGraceTimer = 0f;
             DropCarriedBody();
             if (!success && visual != null && visual.IsActiveRagdollMode)
             {
@@ -1496,6 +1607,8 @@ namespace Velo.StumbleHome.Player
             _state = MotionState.RoundOver;
             _grabAnchor = null;
             _idleTimer = 0f;
+            sprintFatigue = 0f;
+            _sprintFatigueGraceTimer = 0f;
             DropCarriedBody();
             if (logStateChanges) Debug.Log("[DrunkPlayer] Round over - the door is locked", this);
         }

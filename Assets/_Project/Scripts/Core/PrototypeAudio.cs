@@ -21,6 +21,7 @@ namespace Velo.StumbleHome.Core
         private AudioClip _alertClip;
         private AudioClip _checkpointClip;
         private AudioClip _catHissClip;
+        private AudioClip _sprintCollapseClip;
 
         public static PrototypeAudio EnsureOn(GameObject host)
         {
@@ -46,6 +47,7 @@ namespace Velo.StumbleHome.Core
             _alertClip = BuildVoiceClip("Sfx_Police_Halt", 0.42f, 320f, 268f, 190f, true);
             _checkpointClip = BuildChimeClip("Sfx_Checkpoint", 0.5f);
             _catHissClip = BuildVoiceClip("Sfx_Cat_Hiss", 0.32f, 820f, 1280f, 540f, true);
+            _sprintCollapseClip = BuildGaspClip("Sfx_SprintGasp", 0.62f);
         }
 
         /// <summary>거리감을 주고 싶은 소리(경찰 등)에 공간 음향을 건다.</summary>
@@ -107,6 +109,45 @@ namespace Velo.StumbleHome.Core
         public void PlayCatHiss()
         {
             if (_source != null && _catHissClip != null) _source.PlayOneShot(_catHissClip, 0.85f);
+        }
+
+        /// <summary>질주 끝에 다리가 풀리며 "허억" 하고 숨이 끊기는 소리 + 바닥에 털썩.</summary>
+        public void PlaySprintCollapse()
+        {
+            if (_source != null && _sprintCollapseClip != null) _source.PlayOneShot(_sprintCollapseClip, 0.9f);
+        }
+
+        private static AudioClip BuildGaspClip(string name, float duration)
+        {
+            int count = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[count];
+            float phase = 0f;
+            float phase2 = 0f;
+            float thudPhase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = (float)i / count;
+                // 숨이 급히 빠져나가듯 음도 같이 아래로 꺾인다.
+                float freq = Mathf.Lerp(310f, 118f, Mathf.Pow(t, 0.7f));
+                phase += 2f * Mathf.PI * freq / SampleRate;
+                phase2 += 2f * Mathf.PI * (freq * 1.5f) / SampleRate;
+
+                float breath = Mathf.PerlinNoise(i * 0.6f, 2.1f) * 2f - 1f;
+                float voice = Mathf.Sin(phase) * 0.30f + Mathf.Sin(phase2) * 0.14f;
+                float env = Mathf.Clamp01(t / 0.06f) * Mathf.Pow(1f - t, 0.8f);
+
+                // 뒤늦게 몸이 바닥에 닿는 둔탁한 소리.
+                float thudT = Mathf.Clamp01((t - 0.55f) / 0.45f);
+                thudPhase += 2f * Mathf.PI * Mathf.Lerp(120f, 46f, thudT) / SampleRate;
+                float thud = thudT > 0f ? Mathf.Sin(thudPhase) * Mathf.Exp(-thudT * 4.5f) * 0.5f : 0f;
+
+                samples[i] = Mathf.Clamp((voice + breath * 0.35f) * env + thud, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create(name, count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         private static AudioClip BuildBuzzClip(string name, float duration, float carrierHz, float noiseAmount)
