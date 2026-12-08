@@ -15,7 +15,8 @@ Unity 없이 검사한다.
   6. 체크포인트: 구간 안쪽(양 끝 5m 이상), 게이트 폭이 골목 폭 이하
   7. 현관문 4개: 마지막 구간 안, 벽면에 붙고 골목 안쪽을 봄, 서로 겹치지 않음, 진짜 1개(가장 안쪽)
   8. 가짜 문 판정: 골목 한가운데(폭 절반)에서 걸리지 않고, 문 간격보다 좁아 이웃 문과 겹치지 않음
-  9. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (tree-sitter 없으면 건너뜀)
+  9. 벽 겹침: 서로 다른 구간의 벽 선이 같은 직선 위에서 겹치지 않음(코너 중복 벽 0)
+  10. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (tree-sitter 없으면 건너뜀)
 """
 
 import math
@@ -413,6 +414,64 @@ def check_fake_door_judgement(segments, src, fake_src):
     notes.append(f"가짜 문: 정면 {reach}m/좌우 {lateral}m → 한가운데(반폭 {last_half}m)에서는 미작동, 문 간격 {spacing}m")
 
 
+def wall_lines(seg):
+    """구간 하나가 세우는 벽 선 4개: 양옆 사이드 2 + 시작·끝 단면 2."""
+    fx, fz = seg["forward"]
+    rx, rz = right_normal(seg)
+    sx, _, sz = seg["start"]
+    ex, _, ez = seg["end"]
+    half = seg["width"] * 0.5
+    lines = []
+    for side in (-1, 1):
+        lines.append(((sx + rx * half * side, sz + rz * half * side),
+                      (ex + rx * half * side, ez + rz * half * side), f"side{side:+d}"))
+    lines.append(((sx - rx * half, sz - rz * half), (sx + rx * half, sz + rz * half), "capStart"))
+    lines.append(((ex - rx * half, ez - rz * half), (ex + rx * half, ez + rz * half), "capEnd"))
+    return lines
+
+
+def check_wall_overlap(segments):
+    duplicates = 0
+    crossings = 0
+    for i in range(len(segments)):
+        for j in range(i + 1, len(segments)):
+            for (a1, a2, an) in wall_lines(segments[i]):
+                for (b1, b2, bn) in wall_lines(segments[j]):
+                    dax, daz = a2[0] - a1[0], a2[1] - a1[1]
+                    dbx, dbz = b2[0] - b1[0], b2[1] - b1[1]
+                    la = math.hypot(dax, daz)
+                    lb = math.hypot(dbx, dbz)
+                    cross = (dax * dbz - daz * dbx) / (la * lb)
+                    if abs(cross) > 1e-6:
+                        # 수직 교차: 두 선분이 실제로 만나는지
+                        def between(p, q, r):
+                            return min(p[0], q[0]) - 1e-6 <= r[0] <= max(p[0], q[0]) + 1e-6 and \
+                                min(p[1], q[1]) - 1e-6 <= r[1] <= max(p[1], q[1]) + 1e-6
+                        # a선 기준 b선 교점
+                        t = ((b1[0] - a1[0]) * dbz - (b1[1] - a1[1]) * dbx) / (dax * dbz - daz * dbx)
+                        point = (a1[0] + dax * t, a1[1] + daz * t)
+                        if 0.0 <= t <= 1.0 and between(b1, b2, point):
+                            crossings += 1
+                        continue
+
+                    # 평행: 같은 직선 위인지 + 구간이 겹치는지
+                    ux, uz = dax / la, daz / la
+                    px, pz = b1[0] - a1[0], b1[1] - a1[1]
+                    perpendicular = abs(px * uz - pz * ux)
+                    if perpendicular > 0.02:
+                        continue
+                    ta1, ta2 = 0.0, la
+                    tb1 = px * ux + pz * uz
+                    tb2 = tb1 + lb
+                    overlap = min(ta2, tb2) - max(ta1, tb1)
+                    if overlap > 0.05:
+                        duplicates += 1
+                        fail(f"{segments[i]['name']}({an})와 {segments[j]['name']}({bn})의 벽이 {overlap:.2f}m 겹칩니다")
+
+    if duplicates == 0:
+        notes.append(f"벽 중복 0건 (코너 교차 {crossings}곳은 벽이 만나는 정상 이음매)")
+
+
 def check_csharp_syntax():
     try:
         import glob
@@ -462,6 +521,7 @@ def main():
     check_checkpoints(segments, src)
     check_doors(segments, src)
     check_fake_door_judgement(segments, src, open(FAKE, encoding="utf-8").read())
+    check_wall_overlap(segments)
     check_csharp_syntax()
 
     home = open(HOME, encoding="utf-8").read()
