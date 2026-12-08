@@ -6,8 +6,13 @@ namespace Velo.StumbleHome.Player
 {
     /// <summary>
     /// 프리미티브를 조합해 만드는 2.5~3등신 통통 캐릭터 비주얼(Gang Beasts 톤).
-    /// 넘어짐·기울기·휘청임·펀치 회전 같은 몸의 연출은 이 컴포넌트가 담당하고,
+    /// 넘어짐·기울기·휘청임·펀치 회전·발차기·와사바리·업히기 같은 몸의 연출은 이 컴포넌트가 담당하고,
     /// 컨트롤러는 값만 넘겨준다.
+    ///
+    /// 접촉 판정에 쓰는 실제 뼈 위치도 여기서 알려준다(컨트롤러는 그 위치로만 히트를 정한다):
+    ///   TryGetSweepSegment  와사바리 정강이(무릎~발)와 그 속도
+    ///   TryGetKickFoot      발차기 발 위치와 속도
+    ///   GetBodyAxis         몸의 세로 축(발바닥 → 머리) — 접촉 높이 판정
     /// </summary>
     public sealed class CharacterVisual : MonoBehaviour
     {
@@ -47,6 +52,27 @@ namespace Velo.StumbleHome.Player
             };
         }
 
+        // 뼈대 순서 — ConfigurableJoint의 부모 사슬과 같다. 로컬 FK로 자세를 세울 때 쓴다.
+        private const int BonePelvis = 0;
+        private const int BoneHead = 1;
+        private const int BoneArmL = 2;
+        private const int BoneElbowL = 3;
+        private const int BoneArmR = 4;
+        private const int BoneElbowR = 5;
+        private const int BoneLegL = 6;
+        private const int BoneKneeL = 7;
+        private const int BoneLegR = 8;
+        private const int BoneKneeR = 9;
+        private const int BoneCount = 10;
+
+        private static readonly int[] BoneParents = { -1, BonePelvis, BonePelvis, BoneArmL, BonePelvis, BoneArmR, BonePelvis, BoneLegL, BonePelvis, BoneLegR };
+
+        /// <summary>골반 기준 발(신발) 중심의 로컬 위치. 정강이·발 접촉점.</summary>
+        private static readonly Vector3 FootLocalOffset = new Vector3(0f, -0.225f, 0.06f);
+
+        /// <summary>업혀 있을 때 몸을 앞으로 기울이는 각도(도). 운반자 등에 엎드린 모양.</summary>
+        private const float CarriedPitch = 14f;
+
         /// <summary>-1(왼쪽 쏠림) ~ 1(오른쪽 쏠림).</summary>
         public float Balance { get; set; }
 
@@ -65,13 +91,16 @@ namespace Velo.StumbleHome.Player
         /// <summary>펀치 반작용 회전각(도).</summary>
         public float SpinAngle { get; set; }
 
-        /// <summary>0~1 발로 까기 동작 블렌드.</summary>
+        /// <summary>0~1 발로 까기 동작 세기(양 끝이 0인 봉우리).</summary>
         public float KickBlend { get; set; }
+
+        /// <summary>0~1 발차기 진행도. 0.3까지 무릎 들기, 0.5 부근에서 뻗기, 뒤로 갈수록 거두기.</summary>
+        public float KickPhase { get; set; }
 
         /// <summary>0~1 와사바리(목감싸 다리걸기 = 밭다리) 동작 세기.</summary>
         public float WasaBariBlend { get; set; }
 
-        /// <summary>0~1 와사바리 동작 진행도(0 팔 뻗기 → 1 상대를 끌어내려 넘어뜨리기).</summary>
+        /// <summary>0~1 와사바리 동작 진행도(0 목 감기 → 1 상대를 끌어내려 넘어뜨리기).</summary>
         public float WasaBariPhase { get; set; }
 
         /// <summary>0~1 업기 자세(어께 뒤로 팔을 올려 업힌 사람을 받치는 정도).</summary>
@@ -84,6 +113,12 @@ namespace Velo.StumbleHome.Player
         public bool IsGettingUp { get; set; }
         public bool Stun { get; set; }
         public bool ThrowUp { get; set; }
+
+        /// <summary>업혀서 운반자에게 붙어 있는 동안(물리 정지, 자세 고정).</summary>
+        public bool CarriedHold { get; private set; }
+
+        /// <summary>골반(피벗)의 원래 로컬 높이. 업힌 몸을 운반자 쪽에서 붙일 때 쓴다.</summary>
+        public Vector3 PivotHomeLocal => _pivotHome;
 
         private Transform _pivot;
         private Transform _head;
@@ -117,6 +152,14 @@ namespace Velo.StumbleHome.Player
         private ConfigurableJoint _kneeLJoint;
         private ConfigurableJoint _kneeRJoint;
 
+        private readonly Rigidbody[] _boneBodies = new Rigidbody[BoneCount];
+        private readonly Transform[] _boneTransforms = new Transform[BoneCount];
+        private readonly Vector3[] _boneRestOffsets = new Vector3[BoneCount];
+        private readonly Vector3[] _posePositions = new Vector3[BoneCount];
+        private readonly Quaternion[] _poseRotations = new Quaternion[BoneCount];
+        private readonly Quaternion[] _carryLocals = new Quaternion[BoneCount];
+        private readonly Quaternion[] _replayLocals = new Quaternion[BoneCount];
+
         private Vector3 _desiredVelocity;
         private Vector3 _desiredFacing = Vector3.forward;
         private float _activeStrength = 1f;
@@ -126,6 +169,25 @@ namespace Velo.StumbleHome.Player
         private PhysicsMaterial _zeroFrictionMat;
         private PhysicsMaterial _fallFrictionMat;
         private bool _usingFallFriction;
+
+        private bool _carryHoldPrevRagdoll;
+        private Vector3 _carrySmoothPos;
+        private bool _carryHasAnchor;
+        private Vector3 _carryRootPos;
+        private bool _carryRootSet;
+
+        private Vector3 _footTrailPrev;
+        private Vector3 _footTrailVelocity;
+        private bool _footTrailValid;
+
+        private struct IgnoredPair
+        {
+            public CharacterVisual Other;
+            public Collider A;
+            public Collider B;
+        }
+
+        private readonly List<IgnoredPair> _ignoredPairs = new List<IgnoredPair>();
 
         public bool IsRagdollActive => _ragdollActive;
         public bool IsActiveRagdollMode => _activeRagdollMode;
@@ -331,7 +393,54 @@ namespace Velo.StumbleHome.Player
                 }
             }
 
+            CacheBoneRig();
             SetRagdollState(false);
+        }
+
+        /// <summary>로컬 FK로 자세를 세울 수 있게 뼈대 사슬과 시작 오프셋을 기록한다.</summary>
+        private void CacheBoneRig()
+        {
+            _boneTransforms[BonePelvis] = _pivot;
+            _boneTransforms[BoneHead] = _head;
+            _boneTransforms[BoneArmL] = _armLeft;
+            _boneTransforms[BoneElbowL] = _elbowLeft;
+            _boneTransforms[BoneArmR] = _armRight;
+            _boneTransforms[BoneElbowR] = _elbowRight;
+            _boneTransforms[BoneLegL] = _legLeft;
+            _boneTransforms[BoneKneeL] = _kneeLeft;
+            _boneTransforms[BoneLegR] = _legRight;
+            _boneTransforms[BoneKneeR] = _kneeRight;
+
+            _boneBodies[BonePelvis] = _pelvisBody;
+            for (int i = 0; i < BoneCount; i++)
+            {
+                if (_boneTransforms[i] == null) continue;
+                _boneRestOffsets[i] = _boneTransforms[i].localPosition;
+                if (i != BonePelvis) _boneBodies[i] = _boneTransforms[i].GetComponent<Rigidbody>();
+            }
+        }
+
+        /// <summary>뼈대 로컬 회전만으로 골반 위치·회전에 맞춰 몸 전체를 세운다(물리 없이 자세 고정).</summary>
+        private void PoseFromLocals(Vector3 rootPosition, Quaternion rootRotation, Quaternion[] locals)
+        {
+            if (locals == null) return;
+
+            _posePositions[BonePelvis] = rootPosition;
+            _poseRotations[BonePelvis] = rootRotation;
+            for (int i = 1; i < BoneCount; i++)
+            {
+                int parent = BoneParents[i];
+                _posePositions[i] = _posePositions[parent] + _poseRotations[parent] * _boneRestOffsets[i];
+                _poseRotations[i] = _poseRotations[parent] * locals[i];
+            }
+
+            for (int i = 0; i < BoneCount; i++)
+            {
+                Rigidbody body = _boneBodies[i];
+                if (body == null) continue;
+                body.position = _posePositions[i];
+                body.rotation = _poseRotations[i];
+            }
         }
 
         private Rigidbody AddRagdollCapsule(GameObject host, Vector3 center, float radius, float height, int direction, float mass, PhysicsMaterial mat)
@@ -416,6 +525,227 @@ namespace Velo.StumbleHome.Player
             SetRagdollState(false);
         }
 
+        // ─────────────────────────────────────────────────────────────────────
+        // 접촉 판정용 실제 뼈 위치
+        // ─────────────────────────────────────────────────────────────────────
+
+        /// <summary>발(신발) 중심의 월드 좌표.</summary>
+        private static Vector3 FootPoint(Transform knee)
+        {
+            return knee != null ? knee.TransformPoint(FootLocalOffset) : Vector3.zero;
+        }
+
+        /// <summary>
+        /// 와사바리 정강이: 무릎에서 발까지의 실제 월드 두 점과 발이 움직인 속도.
+        /// 모션과 판정이 같은 다리를 보게 하려고 화면에 보이는 뼈 위치를 그대로 돌려준다.
+        /// </summary>
+        public bool TryGetSweepSegment(out Vector3 knee, out Vector3 foot, out Vector3 velocity)
+        {
+            knee = _kneeRight != null ? _kneeRight.position : transform.position;
+            foot = FootPoint(_kneeRight);
+            velocity = _footTrailVelocity;
+            return _kneeRight != null;
+        }
+
+        /// <summary>직전에 잡아 둔 발 위치. 발이 한 프레임에 지나간 자리까지 접촉으로 본다.</summary>
+        public Vector3 SweepFootPrevious => _footTrailPrev;
+
+        /// <summary>발차기 발 위치와 속도. 발이 가장 멀리 뻗는 순간의 실제 좌표다.</summary>
+        public bool TryGetKickFoot(out Vector3 foot, out Vector3 velocity)
+        {
+            foot = FootPoint(_kneeRight);
+            velocity = _footTrailVelocity;
+            return _kneeRight != null;
+        }
+
+        /// <summary>몸의 세로 축 — 가장 낮은 발(발바닥)과 머리. 접촉 높이를 잴 때 쓴다.</summary>
+        public void GetBodyAxis(out Vector3 bottom, out Vector3 top)
+        {
+            if (_ragdollActive || _activeRagdollMode || _networkReplayMode || CarriedHold)
+            {
+                Vector3 left = FootPoint(_kneeLeft);
+                Vector3 right = FootPoint(_kneeRight);
+                bottom = left.y <= right.y ? left : right;
+                top = _head != null ? _head.position : bottom + Vector3.up * 1.4f;
+                return;
+            }
+
+            bottom = transform.position;
+            top = transform.position + Vector3.up * 1.5f;
+        }
+
+        /// <summary>맞은 지점과 가장 가까운 뼈(관절)에 그대로 힘을 준다 — 걸린 다리·맞은 어깨가 실제로 반응한다.</summary>
+        public void ApplyImpulseAt(Vector3 worldPoint, Vector3 impulse)
+        {
+            if (impulse.sqrMagnitude < 0.000001f) return;
+            if (_pelvisBody == null) return;
+
+            if (!_ragdollActive && !_activeRagdollMode)
+            {
+                _pelvisBody.AddForce(impulse, ForceMode.Impulse);
+                return;
+            }
+
+            Rigidbody nearest = null;
+            float bestDistance = float.MaxValue;
+            for (int i = 0; i < _ragdollBodies.Count; i++)
+            {
+                Rigidbody body = _ragdollBodies[i];
+                if (body == null || body.isKinematic) continue;
+                float distance = (body.worldCenterOfMass - worldPoint).sqrMagnitude;
+                if (distance >= bestDistance) continue;
+                bestDistance = distance;
+                nearest = body;
+            }
+
+            if (nearest == null)
+            {
+                _pelvisBody.AddForce(impulse, ForceMode.Impulse);
+                return;
+            }
+
+            nearest.AddForceAtPosition(impulse, worldPoint, ForceMode.Impulse);
+        }
+
+        /// <summary>업기·놓기 전환에서 서로 몸이 밀어내지 않게 콜라이더 짝을 무시하거나 되돌린다.</summary>
+        public void IgnoreCollisionsWith(CharacterVisual other, bool ignore)
+        {
+            if (other == null || ReferenceEquals(other, this)) return;
+
+            for (int i = _ignoredPairs.Count - 1; i >= 0; i--)
+            {
+                IgnoredPair pair = _ignoredPairs[i];
+                if (!ReferenceEquals(pair.Other, other)) continue;
+
+                if (pair.A != null && pair.B != null) Physics.IgnoreCollision(pair.A, pair.B, false);
+                _ignoredPairs.RemoveAt(i);
+            }
+
+            if (!ignore) return;
+
+            for (int i = 0; i < _ragdollColliders.Count; i++)
+            {
+                Collider a = _ragdollColliders[i];
+                if (a == null) continue;
+                for (int j = 0; j < other._ragdollColliders.Count; j++)
+                {
+                    Collider b = other._ragdollColliders[j];
+                    if (b == null) continue;
+                    Physics.IgnoreCollision(a, b, true);
+                    _ignoredPairs.Add(new IgnoredPair { Other = other, A = a, B = b });
+                }
+            }
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 업혀 있는 동안 — 물리를 멈추고 운반자에게 단단히 붙인다
+        // ─────────────────────────────────────────────────────────────────────
+
+        /// <summary>업히기 시작. 콜라이더를 끄고 뼈대를 시작 자리로 돌려 물리를 멈춘다(겹침·부들거림 없음).</summary>
+        public void BeginCarriedHold()
+        {
+            if (CarriedHold) return;
+
+            _carryHoldPrevRagdoll = _ragdollActive;
+            CarriedHold = true;
+            _carryHasAnchor = false;
+            _carryRootSet = false;
+            _carrySmoothPos = _pelvisBody != null ? _pelvisBody.position : transform.position;
+
+            SetRagdollState(false);
+            for (int i = 0; i < BoneCount; i++)
+            {
+                if (_boneTransforms[i] == null) continue;
+                _boneTransforms[i].localPosition = _boneRestOffsets[i];
+            }
+        }
+
+        /// <summary>운반자가 부르는 목표 골반 위치를 부드럽게 따라간다(급회전에도 살짝 처지는 느낌).</summary>
+        public Vector3 SmoothCarryAnchor(Vector3 anchor, float stiffness)
+        {
+            float dt = Mathf.Max(0.0001f, Time.deltaTime);
+            if (!_carryHasAnchor)
+            {
+                _carrySmoothPos = anchor;
+                _carryHasAnchor = true;
+            }
+            else
+            {
+                _carrySmoothPos = Vector3.Lerp(_carrySmoothPos, anchor, 1f - Mathf.Exp(-Mathf.Max(1f, stiffness) * dt));
+            }
+
+            _carryRootPos = _carrySmoothPos;
+            _carryRootSet = true;
+            return _carrySmoothPos;
+        }
+
+        /// <summary>업힌 몸의 골반을 운반자가 준 자리에 둔다.</summary>
+        public void MoveRagdollRoot(Vector3 pivotPosition, Quaternion pivotRotation)
+        {
+            _carryRootPos = pivotPosition;
+            _carryRootSet = true;
+        }
+
+        /// <summary>축 늘어진 업힌 자세 — 어깨에 엎드려 팔·다리가 처진 채로 운반자를 따라간다.</summary>
+        public void ApplyCarriedPose(Quaternion bodyRotation)
+        {
+            if (_boneTransforms[BonePelvis] == null) return;
+            if (!_carryRootSet)
+            {
+                _carryRootPos = _pivot != null ? _pivot.position : transform.position;
+                _carryRootSet = true;
+            }
+
+            _carryLocals[BonePelvis] = Quaternion.identity;
+            _carryLocals[BoneHead] = Quaternion.Euler(26f, 8f, 14f);
+            _carryLocals[BoneArmL] = Quaternion.Euler(-58f, 0f, 16f);
+            _carryLocals[BoneElbowL] = Quaternion.Euler(-32f, 0f, 0f);
+            _carryLocals[BoneArmR] = Quaternion.Euler(-58f, 0f, -16f);
+            _carryLocals[BoneElbowR] = Quaternion.Euler(-32f, 0f, 0f);
+            _carryLocals[BoneLegL] = Quaternion.Euler(10f, 0f, 8f);
+            _carryLocals[BoneKneeL] = Quaternion.Euler(22f, 0f, 0f);
+            _carryLocals[BoneLegR] = Quaternion.Euler(6f, 0f, -10f);
+            _carryLocals[BoneKneeR] = Quaternion.Euler(30f, 0f, 0f);
+
+            Quaternion rootRotation = bodyRotation * Quaternion.Euler(CarriedPitch, 0f, 0f);
+            PoseFromLocals(_carryRootPos, rootRotation, _carryLocals);
+        }
+
+        /// <summary>내려놓기·던지기 — 물리를 되살리고 넘겨받은 속도로 이어 간다.</summary>
+        public void EndCarriedHold(Vector3 releaseVelocity)
+        {
+            if (!CarriedHold) return;
+
+            CarriedHold = false;
+
+            // 몸통을 다시 시뮬레이션으로 돌린다. 활성 래그돌은 관절 구동으로 서 있어야 하므로
+            // 넘어짐 플래그(IsRagdollActive)는 캐리 전 상태 그대로 둔다.
+            if (_activeRagdollMode)
+            {
+                SetRagdollState(true);
+                _ragdollActive = false;
+            }
+            else
+            {
+                SetRagdollState(_carryHoldPrevRagdoll);
+            }
+
+            for (int i = 0; i < _ragdollBodies.Count; i++)
+            {
+                Rigidbody body = _ragdollBodies[i];
+                if (body == null || body.isKinematic) continue;
+                body.linearVelocity = releaseVelocity;
+                body.angularVelocity = Vector3.zero;
+            }
+
+            _carryHasAnchor = false;
+            _carryRootSet = false;
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 네트워크 포즈
+        // ─────────────────────────────────────────────────────────────────────
+
         public void CapturePose(out Vector3 pelvisWorldPos, out Quaternion pelvisWorldRot, Quaternion[] limbLocals)
         {
             pelvisWorldPos = _pivot != null ? _pivot.position : transform.position;
@@ -432,21 +762,26 @@ namespace Velo.StumbleHome.Player
             limbLocals[8] = _kneeRight != null ? _kneeRight.localRotation : Quaternion.identity;
         }
 
+        /// <summary>
+        /// 호스트가 보낸 골반·관절 포즈로 클라이언트 화면을 맞춘다.
+        /// 골반만 옮기면 팔·다리가 떨어져 보이므로 뼈대 사슬을 따라 위치까지 다시 세운다.
+        /// </summary>
         public void ApplyNetworkPose(Vector3 pelvisWorldPos, Quaternion pelvisWorldRot, Quaternion[] limbLocals, float blend)
         {
-            if (_pivot == null) return;
-            _pivot.position = Vector3.Lerp(_pivot.position, pelvisWorldPos, blend);
-            _pivot.rotation = Quaternion.Slerp(_pivot.rotation, pelvisWorldRot, blend);
-            if (limbLocals == null || limbLocals.Length < 9) return;
-            if (_head != null) _head.localRotation = Quaternion.Slerp(_head.localRotation, limbLocals[0], blend);
-            if (_armLeft != null) _armLeft.localRotation = Quaternion.Slerp(_armLeft.localRotation, limbLocals[1], blend);
-            if (_elbowLeft != null) _elbowLeft.localRotation = Quaternion.Slerp(_elbowLeft.localRotation, limbLocals[2], blend);
-            if (_armRight != null) _armRight.localRotation = Quaternion.Slerp(_armRight.localRotation, limbLocals[3], blend);
-            if (_elbowRight != null) _elbowRight.localRotation = Quaternion.Slerp(_elbowRight.localRotation, limbLocals[4], blend);
-            if (_legLeft != null) _legLeft.localRotation = Quaternion.Slerp(_legLeft.localRotation, limbLocals[5], blend);
-            if (_kneeLeft != null) _kneeLeft.localRotation = Quaternion.Slerp(_kneeLeft.localRotation, limbLocals[6], blend);
-            if (_legRight != null) _legRight.localRotation = Quaternion.Slerp(_legRight.localRotation, limbLocals[7], blend);
-            if (_kneeRight != null) _kneeRight.localRotation = Quaternion.Slerp(_kneeRight.localRotation, limbLocals[8], blend);
+            if (_pivot == null || limbLocals == null || limbLocals.Length < 9) return;
+
+            Vector3 position = Vector3.Lerp(_pivot.position, pelvisWorldPos, blend);
+            Quaternion rotation = Quaternion.Slerp(_pivot.rotation, pelvisWorldRot, blend);
+
+            _replayLocals[BonePelvis] = Quaternion.identity;
+            for (int i = 0; i < 9; i++)
+            {
+                int bone = i + 1;
+                Transform target = _boneTransforms[bone];
+                _replayLocals[bone] = target != null ? Quaternion.Slerp(target.localRotation, limbLocals[i], blend) : limbLocals[i];
+            }
+
+            PoseFromLocals(position, rotation, _replayLocals);
         }
 
         public void SetActiveControl(Vector3 desiredVelocity, Vector3 desiredFacing, float strength, float moveAccel)
@@ -507,6 +842,7 @@ namespace Velo.StumbleHome.Player
             for (int i = 0; i < _ragdollBodies.Count; i++)
             {
                 Rigidbody rb = _ragdollBodies[i];
+                if (rb == null) continue;
                 if (!active && !rb.isKinematic)
                 {
                     rb.linearVelocity = Vector3.zero;
@@ -674,12 +1010,28 @@ namespace Velo.StumbleHome.Player
             return part;
         }
 
+        /// <summary>발 위치를 기록해 두면 판정 순간에 "어느 방향으로 얼마나 빠르게 지나갔는지"를 쓸 수 있다.</summary>
+        private void SampleFootTrail()
+        {
+            Vector3 foot = FootPoint(_kneeRight);
+            if (_footTrailValid)
+            {
+                float dt = Mathf.Max(0.0001f, Time.deltaTime);
+                _footTrailVelocity = (foot - _footTrailPrev) / dt;
+            }
+
+            _footTrailPrev = foot;
+            _footTrailValid = true;
+        }
+
         private void FixedUpdate()
         {
-            if (!_activeRagdollMode || _pelvisBody == null) return;
+            // 업혀 있는 동안에는 물리를 멈춰 두고 운반자가 부르는 자세만 쓴다.
+            if (!_activeRagdollMode || _pelvisBody == null || CarriedHold) return;
 
             float dt = Time.fixedDeltaTime;
             _time += dt;
+            SampleFootTrail();
             if (_jumpGraceTimer > 0f) _jumpGraceTimer -= dt;
             _smoothedBalance = Mathf.Lerp(_smoothedBalance, Mathf.Clamp(Balance, -1f, 1f), 1f - Mathf.Exp(-8f * dt));
 
@@ -728,7 +1080,16 @@ namespace Velo.StumbleHome.Player
             float sprintWobble = (Mathf.PerlinNoise(_time * 2.8f + _wobbleSeed, 6.6f) * 2f - 1f) * 46f * sprint * loco;
             float armFlail = (Mathf.PerlinNoise(2.3f, _time * 5.8f + _wobbleSeed) * 2f - 1f) * (28f + urgency * 40f + panicWave * 28f) * (standing + loco * 0.8f) * (1f + fatigue * 0.55f);
             float panicLift = (Mathf.Abs(_smoothedBalance) * 28f + urgency * 34f + panicWave * 26f * loco) * _activeStrength;
-            float kickAngle = KickBlend * -84f;
+
+            // 발차기 — 무릎을 들어올린 뒤(elapsed 30%) 발을 뻗고(50% 부근) 다시 거둔다.
+            float kickAmount = Mathf.Clamp01(KickBlend);
+            float kickT = Mathf.Clamp01(KickPhase);
+            float kickWindup = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(kickT / 0.30f));
+            float kickSnap = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((kickT - 0.30f) / 0.18f));
+            float kickRecover = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((kickT - 0.58f) / 0.42f));
+            float kickLift = kickWindup * (1f - kickSnap) * kickAmount;
+            float kickExtend = kickSnap * (1f - kickRecover * 0.9f) * kickAmount;
+            float kickBack = kickRecover * kickAmount;
 
             // 와사바리(목감싸 다리걸기)와 업기 자세 — 기존 걷기/휘청 타깃에 블렌드만 더한다.
             // 한 동작을 세 단계로 나눈다: ① 목 감싸기(0~0.33) ② 다리 걸기(0.33~0.67) ③ 끌어내리기(0.67~1).
@@ -736,15 +1097,15 @@ namespace Velo.StumbleHome.Player
             float wasaPhase = Mathf.Clamp01(WasaBariPhase);
             float wasaReach = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(wasaPhase / 0.24f));
             float wasaClinch = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((wasaPhase - 0.10f) / 0.20f));
-            float wasaHook = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((wasaPhase - 0.30f) / 0.22f));
-            float wasaPull = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((wasaPhase - 0.60f) / 0.24f));
+            float wasaHook = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((wasaPhase - 0.28f) / 0.22f));
+            float wasaPull = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((wasaPhase - 0.58f) / 0.26f));
             float carry = Mathf.Clamp01(CarryBlend);
 
             // 딛는 발(뒤로 가는 다리)은 펴고, 앞으로 내딛는 발은 무릎을 굽혀 들어 올린다(가끔 엇박자 헛발질).
-            Quaternion targetLegL = Quaternion.Euler(swing + shuffle + sprintWobble * 0.35f + KickBlend * 18f - hopStumble * 24f, 0f, 7f + urgency * 6f + walkWobble * 10f * loco);
-            Quaternion targetLegR = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend) + hopStumble * 16f - sprintWobble * 0.35f, 0f, -7f - urgency * 6f + walkWobble * 10f * loco);
+            Quaternion targetLegL = Quaternion.Euler(swing + shuffle + sprintWobble * 0.35f - hopStumble * 24f, 0f, 7f + urgency * 6f + walkWobble * 10f * loco);
+            Quaternion targetLegR = Quaternion.Euler(-swing - shuffle + hopStumble * 16f - sprintWobble * 0.35f, 0f, -7f - urgency * 6f + walkWobble * 10f * loco);
             Quaternion targetKneeL = Quaternion.Euler(Mathf.Clamp01(-Mathf.Sin(_walkCycle + 0.5f)) * (88f + 26f * sprint) * loco + hopStumble * 28f, 0f, 0f);
-            Quaternion targetKneeR = Quaternion.Euler(Mathf.Lerp(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.5f)) * (88f + 26f * sprint) * loco, 8f, KickBlend), 0f, 0f);
+            Quaternion targetKneeR = Quaternion.Euler(Mathf.Clamp01(Mathf.Sin(_walkCycle + 0.5f)) * (88f + 26f * sprint) * loco, 0f, 0f);
 
             // 왼팔은 자연스럽게 팔꿈치를 굽혀 흔들고, 오른팔은 소주병을 앞으로 쥐고 비틀거린다.
             float pushUpReach = IsGettingUp ? -65f : 0f;
@@ -762,6 +1123,17 @@ namespace Velo.StumbleHome.Player
             float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.9f) * (9f + urgency * 10f + loco * 11f) - panicWave * 18f * loco + sprintArmSweep * 9f + pantNod * 8f;
             Quaternion targetHead = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.8f) * (12f + urgency * 12f + loco * 10f), headRoll);
 
+            if (kickAmount > 0.001f)
+            {
+                // 차는 오른다리: 무릎 들어올리기 → 발 뻗기 → 거두기. 모션이 곧 판정 거리다.
+                targetLegR *= Quaternion.Euler(-56f * kickLift - 74f * kickExtend + 16f * kickBack, -10f * (kickLift + kickExtend), -12f * (kickLift + kickExtend));
+                targetKneeR *= Quaternion.Euler(94f * kickLift + 6f * kickExtend + 30f * kickBack, 0f, 0f);
+                // 상체 반동 — 들 때 젖히고 뻗을 때 반대로 틀며, 왼팔은 뒤로 날린다.
+                targetArmL *= Quaternion.Euler(30f * kickExtend - 12f * kickLift, 0f, 0f);
+                targetArmR *= Quaternion.Euler(-22f * kickExtend, 0f, 0f);
+                targetHead *= Quaternion.Euler(-10f * kickExtend + 6f * kickLift, -12f * kickExtend, 0f);
+            }
+
             if (wasa > 0.001f || carry > 0.001f)
             {
                 // ① 상체를 상대 쪽으로 숙이며 오른팔을 앞·위로 크게 뻗어 상대 목을 감싼다. 팔꿈치는 목을 감을 수 있게 굽힌다.
@@ -770,15 +1142,17 @@ namespace Velo.StumbleHome.Player
                 // 왼팔은 상대 어께·옷깃으로 뻗어 잡아 고정한다.
                 targetArmL *= Quaternion.Euler(-92f * wasaClinch * wasa, 0f, -32f * wasaClinch * wasa);
                 targetElbowL *= Quaternion.Euler(-64f * wasaClinch * wasa, 0f, 0f);
-                // ② 골반을 크게 틀면서 오른다리를 상대 다리 뒤로 걸어 넣는다(허벅지 뒤로 젖힘 + 옆으로 벌림 + 무릎 굽힘).
-                targetLegR *= Quaternion.Euler(-56f * wasaHook * wasa, -26f * wasaHook * wasa, -54f * wasaHook * wasa);
-                targetKneeR *= Quaternion.Euler(56f * wasaHook * wasa, 0f, 0f);
+                // ② 골반을 틀면서 오른다리를 상대 다리 뒤로 걸어 넣는다(허벅지를 앞·옆으로, 무릎은 살짝 굽혀 발목 높이로).
+                targetLegR *= Quaternion.Euler(-50f * wasaHook * wasa, -22f * wasaHook * wasa, -50f * wasaHook * wasa);
+                targetKneeR *= Quaternion.Euler(34f * wasaHook * wasa, 0f, 0f);
+                // ③ 걸어 넣은 다리를 뒤로 끌어와 상대 발목을 걷어낸다(발이 지나간 자리가 접촉 판정이 된다).
+                targetLegR *= Quaternion.Euler(18f * wasaPull * wasa, 26f * wasaPull * wasa, 14f * wasaPull * wasa);
                 // ③ 상체를 아래로 숙이고 두 팔로 목을 감아 당긴다.
                 targetHead *= Quaternion.Euler(24f * wasaClinch * wasa + 22f * wasaPull * wasa, 0f, 0f);
                 targetArmR *= Quaternion.Euler(28f * wasaPull * wasa, 0f, 0f);
                 targetArmL *= Quaternion.Euler(26f * wasaPull * wasa, 0f, 0f);
 
-                // 업힌 사람을 어께 뒤로 받치는 두 팔.
+                // 업힌 사람을 어께 뒤로 받치는 두 팔 — 팔꿈치를 굽혀 허벅지를 감싼다.
                 targetArmR *= Quaternion.Euler(54f * carry, 0f, -16f * carry);
                 targetElbowR *= Quaternion.Euler(46f * carry, 0f, 0f);
                 targetArmL *= Quaternion.Euler(54f * carry, 0f, 16f * carry);
@@ -834,9 +1208,11 @@ namespace Velo.StumbleHome.Player
             float swayAmount = 0.14f + urgency * 0.20f + loco * 0.11f;
             // 왼발/오른발을 번갈아 디딜 때 좌우 체중 이동 + 달릴 때 랜덤 좌우 비틀거림과 상체 앞숙임
             float stepWeightShift = Mathf.Cos(_walkCycle) * 0.22f * loco;
+            // 차는 동안은 딛는 발(왼발) 위로 무게가 실린다 — 발차기 반동으로 몸이 뒤로 젖혀진다.
+            float kickLean = kickLift + kickExtend;
             Vector3 targetUp = (Vector3.up
-                + leanSide * (_smoothedBalance * 0.28f + nSide * swayAmount + stepWeightShift + sprintDrunkSway)
-                + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco + 0.10f * fatigue * loco - KickBlend * 0.25f - wasaClinch * wasa * 0.14f - wasaHook * wasa * 0.10f - wasaPull * wasa * 0.42f + carry * 0.10f)).normalized;
+                + leanSide * (_smoothedBalance * 0.28f + nSide * swayAmount + stepWeightShift + sprintDrunkSway - 0.10f * kickLean - wasaHook * wasa * 0.12f)
+                + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco + 0.10f * fatigue * loco - 0.16f * kickLean - wasaClinch * wasa * 0.14f - wasaHook * wasa * 0.10f - wasaPull * wasa * 0.42f + carry * 0.10f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
             _pelvisBody.AddTorque(uprightAxis * (340f * _activeStrength) - _pelvisBody.angularVelocity * 20f, ForceMode.Acceleration);
@@ -845,7 +1221,8 @@ namespace Velo.StumbleHome.Player
             if (currentFwd.sqrMagnitude > 0.001f)
             {
                 float walkTwist = Mathf.Sin(_walkCycle) * 26f * loco + (Mathf.PerlinNoise(_time * 1.5f + _wobbleSeed, 4.2f) * 2f - 1f) * 14f * loco + sprintDrunkTwist;
-                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist - wasaHook * wasa * 46f - wasaPull * wasa * 30f;
+                float kickTwist = -18f * kickExtend + 8f * kickLift;
+                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist + kickTwist - wasaHook * wasa * 46f - wasaPull * wasa * 30f;
                 _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 95f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
 
@@ -859,10 +1236,12 @@ namespace Velo.StumbleHome.Player
 
         private void Update()
         {
+            if (CarriedHold) return;
             if (_activeRagdollMode || _ragdollActive || _networkReplayMode) return;
 
             float dt = Time.deltaTime;
             _time += dt;
+            SampleFootTrail();
 
             float targetFall = Mathf.Clamp01(FallBlend);
             if (_smoothedFall < 0.05f && targetFall > 0.05f)
@@ -913,7 +1292,7 @@ namespace Velo.StumbleHome.Player
             if (Stun) tilt += Mathf.Sin(_time * 48f) * 6f;
 
             float walkYawTwist = Mathf.Sin(_walkCycle) * 7f * loco * (1f - _smoothedFall);
-            float fallPitch = Mathf.Pow(_smoothedFall, 1.45f) * 86f - impactBounce * 9f + idleFrontSway - KickBlend * 18f;
+            float fallPitch = Mathf.Pow(_smoothedFall, 1.45f) * 86f - impactBounce * 9f + idleFrontSway;
             _pivot.localRotation = Quaternion.Slerp(
                 _pivot.localRotation,
                 Quaternion.Euler(fallPitch, SpinAngle + walkYawTwist + _smoothedFall * 14f * _fallRollSign, tilt),
@@ -929,7 +1308,7 @@ namespace Velo.StumbleHome.Player
             // 넘어질 땐 좌우 다리가 비대칭으로 꺾여 널브러지고, 일어날 땐 한쪽 무릎을 세움
             float fallLegL = IsGettingUp ? -48f : -12f + buckle * -24f;
             float fallLegR = IsGettingUp ? -22f : -28f + buckle * -18f;
-            float legPitchL = Mathf.Lerp(swing + shuffle + KickBlend * 18f, fallLegL, _smoothedFall);
+            float legPitchL = Mathf.Lerp(swing + shuffle, fallLegL, _smoothedFall);
             float legPitchR = Mathf.Lerp(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend), fallLegR, _smoothedFall);
             _legLeft.localRotation = Quaternion.Euler(legPitchL, _smoothedFall * -12f, 3f + urgency * 5f + _smoothedFall * 16f);
             _legRight.localRotation = Quaternion.Euler(legPitchR, _smoothedFall * 18f, -3f - urgency * 5f - _smoothedFall * 22f);

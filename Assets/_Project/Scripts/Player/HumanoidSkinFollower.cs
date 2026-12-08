@@ -19,6 +19,12 @@ namespace Velo.StumbleHome.Player
         private const string NormalTexPath = "Characters/Normal/Meshy_AI_Drowsy_Drooler_20261208_texture";
         private const string BuffTexPath = "Characters/Buff/Meshy_AI_Musclebound_Goofball_20261208_texture";
 
+        /// <summary>프리미티브 래그돌에서 발바닥(캐릭터 루트)부터 골반까지의 높이. 모델 골반을 여기에 맞춘다.</summary>
+        private const float VisualPelvisHeight = 0.585f;
+
+        [Tooltip("자동으로 맞춘 골반 높이를 손으로 보정할 때 쓴다(m). 양수면 모델이 떠오르고 음수면 내려간다.")]
+        [SerializeField] private float hipsHeightOffset;
+
         private Animator _animator;
         private Transform _hips;
         private Transform _head;
@@ -217,7 +223,7 @@ namespace Velo.StumbleHome.Player
             if (_upperLegR != null && srcLegR != null) _upperLegROffset = Quaternion.Inverse(srcLegR.rotation) * _upperLegR.rotation;
             if (_lowerLegR != null && srcKneeR != null) _lowerLegROffset = Quaternion.Inverse(srcKneeR.rotation) * _lowerLegR.rotation;
 
-            _hipsLocalPosToPelvis = new Vector3(0f, 0.06f, 0f);
+            _hipsLocalPosToPelvis = new Vector3(0f, MeasureHipsHeight(_hips, kind) + hipsHeightOffset, 0f);
 
             // 소주병은 구형 팔꿈치 대신 실제 Humanoid 오른손 본에 붙여 둥둥 뜨지 않게 한다.
             Transform rightHand = _animator.GetBoneTransform(HumanBodyBones.RightHand);
@@ -241,6 +247,34 @@ namespace Velo.StumbleHome.Player
             }
 
             _ready = true;
+        }
+
+        /// <summary>
+        /// 모델 골반이 프리미티브 래그돌의 골반 높이(0.585m)에 오도록 오프셋을 잰다.
+        /// 이렇게 하면 바인드 포즈에서 발바닥이 지면에 닿고, 다리가 꺾이면 발도 같이 따라간다.
+        /// </summary>
+        private float MeasureHipsHeight(Transform hips, CharacterKind kind)
+        {
+            Transform leftFoot = _animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            Transform rightFoot = _animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            Transform leftToes = _animator.GetBoneTransform(HumanBodyBones.LeftToes);
+            Transform rightToes = _animator.GetBoneTransform(HumanBodyBones.RightToes);
+
+            float lowest = float.MaxValue;
+            lowest = Mathf.Min(lowest, leftToes != null ? leftToes.position.y : float.MaxValue);
+            lowest = Mathf.Min(lowest, rightToes != null ? rightToes.position.y : float.MaxValue);
+            if (lowest >= float.MaxValue - 1f)
+            {
+                lowest = Mathf.Min(leftFoot != null ? leftFoot.position.y : float.MaxValue, rightFoot != null ? rightFoot.position.y : float.MaxValue);
+            }
+            if (lowest >= float.MaxValue - 1f) return 0.06f;
+
+            float hipsAboveFeet = hips.position.y - lowest;
+            if (hipsAboveFeet <= 0.05f || hipsAboveFeet > 2.5f) return 0.06f;
+
+            // 목표: 모델 골반 = 래그돌 골반(발바닥에서 0.585m). 헬창은 몸이 커서 살짝 더 올린다.
+            float targetPelvis = VisualPelvisHeight + (kind == CharacterKind.Buff ? 0.04f : 0f);
+            return hipsAboveFeet - targetPelvis;
         }
 
         private static Bounds CalculateWorldBounds(GameObject root)

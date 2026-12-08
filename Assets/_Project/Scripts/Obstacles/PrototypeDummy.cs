@@ -8,6 +8,8 @@ namespace Velo.StumbleHome.Obstacles
     /// <summary>
     /// 때리기/밀치기 테스트용 더미 취객. 맞으면 날아가 굴러다니다가 일어난다.
     /// Phase 3에서 실제 취객 AI로 교체된다.
+    /// 서 있을 때는 루트 캡슐 하나로, 맞으면 관절 래그돌로 풀려 넘어진다.
+    /// 업히는 동안은 물리를 멈추고 비주얼 뼈대를 운반자 자리에 붙여 옮긴다(겹침·부들거림 없음).
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public sealed class PrototypeDummy : MonoBehaviour, IPunchable, IHeavyBody, IKnockdownable, IKnockdownPullable
@@ -19,10 +21,16 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField, Min(0.1f)] private float getUpDuration = 0.7f;
         [Tooltip("와사바리에 목이 잡힌 직후 잡은 쪽으로 끌려오는 가속도(m/s²).")]
         [SerializeField, Min(0f)] private float wasaBariDragAcceleration = 16f;
+        [Tooltip("맞은 지점에 직접 싣는 충격량 비율. 나머지는 몸통으로 보낸다.")]
+        [SerializeField, Range(0f, 1f)] private float contactShareAtPoint = 0.62f;
 
         [Header("서 있을 때")]
         [SerializeField, Min(0f)] private float idleSwayDegrees = 9f;
         [SerializeField, Min(0f)] private float idleSwaySpeed = 1.3f;
+
+        [Header("업혔을 때")]
+        [Tooltip("업힌 몸이 운반자 기준점을 따라가는 정도(1/초).")]
+        [SerializeField, Min(1f)] private float carryFollowStiffness = 26f;
 
         private Rigidbody _body;
         private Collider _rootCollider;
@@ -34,8 +42,9 @@ namespace Velo.StumbleHome.Obstacles
 
         public int LocalHits { get; private set; }
         public static int TotalHits { get; private set; }
-        public Transform BodyTransform => transform;
         public bool IsCarried => _carried;
+
+        public Transform BodyTransform => _visual != null && _visual.IsRagdollActive ? _visual.RagdollPivot : transform;
 
         public void Configure(CharacterVisual visualRef, float phase)
         {
@@ -63,8 +72,7 @@ namespace Velo.StumbleHome.Obstacles
 
             if (_carried)
             {
-                // 업혀 있는 동안엔 축 늘어져 운반자를 따라간다.
-                _visual.FallBlend = 0.55f;
+                // 업혀 있는 동안엔 축 늘어져 운반자를 따라간다(자세는 CharacterVisual이 잡는다).
                 _visual.Balance = 0.35f;
                 _visual.Locomotion = 0f;
                 _visual.SpinAngle = 0f;
@@ -88,6 +96,8 @@ namespace Velo.StumbleHome.Obstacles
 
         public void ReceivePunch(Vector3 impulse, Vector3 hitPoint, GameObject source, float amount)
         {
+            if (_carried) return;
+
             LocalHits++;
             TotalHits++;
 
@@ -108,7 +118,10 @@ namespace Velo.StumbleHome.Obstacles
                 {
                     _visual.EnableRagdoll(flatImpulse * 0.22f, toppleAxis * 3.2f);
                 }
-                _visual.AddPelvisImpulse(flatImpulse * 2.8f);
+
+                // 맞은 지점(어깨·허리·발목)에 먼저 힘을 주고, 남은 힘을 몸통에 보탠다.
+                _visual.ApplyImpulseAt(hitPoint, flatImpulse * 2.8f * contactShareAtPoint);
+                _visual.AddPelvisImpulse(flatImpulse * 2.8f * (1f - contactShareAtPoint));
                 _visual.AddPelvisTorque(toppleAxis * (tumbleTorque * 0.8f));
             }
             else if (_body != null)
@@ -136,10 +149,8 @@ namespace Velo.StumbleHome.Obstacles
         public void BeginCarried(GameObject carrier)
         {
             StopAllCoroutines();
-            if (_visual != null && _visual.IsRagdollActive)
-            {
-                _visual.DisableRagdoll(out _);
-            }
+            if (_visual != null && _visual.IsRagdollActive) _visual.DisableRagdoll(out _);
+            if (_visual != null) _visual.BeginCarriedHold();
             _down = false;
             _downTimer = 0f;
             _carried = true;
@@ -154,30 +165,42 @@ namespace Velo.StumbleHome.Obstacles
             }
         }
 
-        public void MoveCarried(Vector3 neckPoint, Quaternion worldRotation)
+        /// <summary>업힌 동안 매 프레임 — 운반자가 준 골반 자리로 루트를 옮기고 축 늘어진 자세를 잡는다.</summary>
+        public void MoveCarried(Vector3 anchor, Quaternion worldRotation)
         {
-            if (!_carried) return;
-            // 더미 가슴높이(1.15m)만큼 내리면 몸통이 운반자 어께에 걸치고 발은 허공에 뜨는 모양이 된다.
-            transform.SetPositionAndRotation(neckPoint + Vector3.down * 1.15f, worldRotation);
+            if (!_carried || _visual == null) return;
+
+            Vector3 smoothed = _visual.SmoothCarryAnchor(anchor, carryFollowStiffness);
+            Vector3 pivotUp = worldRotation * Vector3.up * _visual.PivotHomeLocal.y;
+            transform.SetPositionAndRotation(smoothed - pivotUp, worldRotation);
+            _visual.MoveRagdollRoot(smoothed, worldRotation);
+            _visual.ApplyCarriedPose(worldRotation);
         }
 
-        public void DropCarried(Vector3 neckPoint, Quaternion worldRotation)
+        public void DropCarried(Vector3 anchor, Quaternion worldRotation)
         {
             if (!_carried) return;
             _carried = false;
 
-            transform.SetPositionAndRotation(neckPoint + Vector3.down * 1.55f, worldRotation);
+            if (_visual != null) _visual.EndCarriedHold(Vector3.zero);
+            transform.SetPositionAndRotation(anchor - worldRotation * Vector3.up * PivotHeight(), worldRotation);
             ReleasePhysics();
         }
 
-        public void ThrowCarried(Vector3 neckPoint, Quaternion worldRotation, Vector3 impulse)
+        public void ThrowCarried(Vector3 anchor, Quaternion worldRotation, Vector3 impulse)
         {
             if (!_carried) return;
             _carried = false;
 
-            transform.SetPositionAndRotation(neckPoint + Vector3.down * 1.3f, worldRotation);
+            if (_visual != null) _visual.EndCarriedHold(impulse * 0.3f);
+            transform.SetPositionAndRotation(anchor - worldRotation * Vector3.up * PivotHeight(), worldRotation);
             ReleasePhysics();
-            ReceivePunch(impulse, transform.position + Vector3.up * 1.1f, null, 12f);
+            ReceivePunch(impulse, anchor, null, 12f);
+        }
+
+        private float PivotHeight()
+        {
+            return _visual != null ? _visual.PivotHomeLocal.y : 0.585f;
         }
 
         public void ReceiveKnockdown(Vector3 impulse, Vector3 hitPoint, GameObject source, string reason)
@@ -211,6 +234,7 @@ namespace Velo.StumbleHome.Obstacles
 
         private void ReleasePhysics()
         {
+            if (_visual != null) _visual.EndCarriedHold(Vector3.zero);
             if (_rootCollider != null) _rootCollider.enabled = true;
             if (_body == null) return;
             _body.isKinematic = false;
@@ -224,6 +248,7 @@ namespace Velo.StumbleHome.Obstacles
         private IEnumerator GetUpRoutine()
         {
             yield return new WaitForSeconds(getUpDelay);
+            if (_carried) yield break;
 
             if (_visual != null && _visual.IsRagdollActive)
             {
@@ -245,6 +270,11 @@ namespace Velo.StumbleHome.Obstacles
             Vector3 startPosition = transform.position;
             Quaternion startRotation = transform.rotation;
             float yaw = transform.eulerAngles.y;
+            float standY = startPosition.y;
+            if (Physics.Raycast(startPosition + Vector3.up * 1.2f, Vector3.down, out RaycastHit ground, 4f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                standY = ground.point.y;
+            }
 
             if (_body != null) _body.isKinematic = true;
 
@@ -253,7 +283,7 @@ namespace Velo.StumbleHome.Obstacles
             {
                 elapsed += Time.deltaTime;
                 float k = Mathf.Clamp01(elapsed / getUpDuration);
-                transform.position = Vector3.Lerp(startPosition, new Vector3(startPosition.x, 1.05f, startPosition.z), k);
+                transform.position = Vector3.Lerp(startPosition, new Vector3(startPosition.x, standY, startPosition.z), k);
                 transform.rotation = Quaternion.Slerp(startRotation, Quaternion.Euler(0f, yaw, 0f), k);
                 yield return null;
             }

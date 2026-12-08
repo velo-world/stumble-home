@@ -10,11 +10,13 @@ namespace Velo.StumbleHome.Network
     /// 호스트 권한 Active Ragdoll 네트워크 플레이어.
     /// 호스트(Server)가 모든 플레이어의 물리를 시뮬레이션하고, 클라이언트는 입력만 서버로 보낸 뒤
     /// 호스트가 25Hz로 쏘는 골반 위치/회전 + 9개 관절 회전을 부드럽게 보간해 그린다.
+    /// 판정(때리기·발차기·와사바리·업기)은 전부 호스트에서만 일어난다 — 클라이언트의 컨트롤러는 시뮬레이션이 꺼져 있다.
     /// </summary>
     [RequireComponent(typeof(NetworkObject))]
     public sealed class NetworkPlayer : NetworkBehaviour
     {
         private const float SendRate = 25f;
+        private const float PoseBlendSpeed = 20f;
 
         private DrunkMeter _meter;
         private CharacterVisual _visual;
@@ -25,7 +27,9 @@ namespace Velo.StumbleHome.Network
         private Vector3 _recvPelvisPos;
         private Quaternion _recvPelvisRot = Quaternion.identity;
         private bool _hasRecvPose;
-        private float _sendTimer;
+
+        private float _inputTimer;
+        private float _poseTimer;
 
         private bool _pendingPunch;
         private bool _pendingKick;
@@ -74,18 +78,17 @@ namespace Velo.StumbleHome.Network
                 _visual.EnableNetworkReplayMode();
             }
 
-            if (IsOwner)
-            {
-                gameObject.tag = "Player";
-                ThirdPersonCamera cam = Object.FindFirstObjectByType<ThirdPersonCamera>();
-                if (cam != null) cam.Configure(transform, _meter);
+            if (!IsOwner) return;
 
-                PrototypeHUD hud = Object.FindFirstObjectByType<PrototypeHUD>();
-                if (hud != null)
-                {
-                    GameObject door = GameObject.Find("HomeDoor");
-                    hud.Configure(_controller, timer, door != null ? door.transform : null);
-                }
+            gameObject.tag = "Player";
+            ThirdPersonCamera cam = Object.FindFirstObjectByType<ThirdPersonCamera>();
+            if (cam != null) cam.Configure(transform, _meter);
+
+            PrototypeHUD hud = Object.FindFirstObjectByType<PrototypeHUD>();
+            if (hud != null)
+            {
+                GameObject door = GameObject.Find("HomeDoor");
+                hud.Configure(_controller, timer, door != null ? door.transform : null);
             }
         }
 
@@ -95,60 +98,72 @@ namespace Velo.StumbleHome.Network
 
             if (IsOwner && !IsServer)
             {
-                if (StumbleInput.PunchPressed) _pendingPunch = true;
-                if (StumbleInput.KickPressed) _pendingKick = true;
-                if (StumbleInput.JumpPressed) _pendingJump = true;
-                if (StumbleInput.ThrowUpPressed) _pendingThrowUp = true;
-                if (StumbleInput.WasaBariPressed) _pendingWasaBari = true;
-                if (StumbleInput.LiftPressed) _pendingLift = true;
-
-                _sendTimer += Time.deltaTime;
-                if (_sendTimer >= 1f / SendRate)
-                {
-                    _sendTimer = 0f;
-                    float camYaw = Camera.main != null ? Camera.main.transform.eulerAngles.y : 0f;
-                    SendInputServerRpc(
-                        StumbleInput.MoveAxis,
-                        StumbleInput.CounterAxis,
-                        StumbleInput.SprintHeld,
-                        StumbleInput.CenterHeld,
-                        StumbleInput.GrabHeld,
-                        _pendingPunch,
-                        _pendingKick,
-                        _pendingJump,
-                        _pendingThrowUp,
-                        _pendingWasaBari,
-                        _pendingLift,
-                        camYaw);
-
-                    _pendingPunch = false;
-                    _pendingKick = false;
-                    _pendingJump = false;
-                    _pendingThrowUp = false;
-                    _pendingWasaBari = false;
-                    _pendingLift = false;
-                }
+                TickLocalInput();
             }
 
             if (IsServer)
             {
-                _sendTimer += Time.deltaTime;
-                if (_sendTimer >= 1f / SendRate && _visual != null)
-                {
-                    _sendTimer = 0f;
-                    _visual.CapturePose(out Vector3 pos, out Quaternion rot, _sendLimbs);
-                    SyncPoseClientRpc(
-                        pos, rot,
-                        _sendLimbs[0], _sendLimbs[1], _sendLimbs[2],
-                        _sendLimbs[3], _sendLimbs[4], _sendLimbs[5],
-                        _sendLimbs[6], _sendLimbs[7], _sendLimbs[8]);
-                }
+                TickPoseBroadcast();
             }
             else if (_hasRecvPose && _visual != null)
             {
-                float blend = 1f - Mathf.Exp(-20f * Time.deltaTime);
+                float blend = 1f - Mathf.Exp(-PoseBlendSpeed * Time.deltaTime);
                 _visual.ApplyNetworkPose(_recvPelvisPos, _recvPelvisRot, _recvLimbs, blend);
             }
+        }
+
+        /// <summary>내 입력을 모아 25Hz로 서버에 보낸다. 누름 이벤트는 다음 전송까지 쌓아 둔다.</summary>
+        private void TickLocalInput()
+        {
+            if (StumbleInput.PunchPressed) _pendingPunch = true;
+            if (StumbleInput.KickPressed) _pendingKick = true;
+            if (StumbleInput.JumpPressed) _pendingJump = true;
+            if (StumbleInput.ThrowUpPressed) _pendingThrowUp = true;
+            if (StumbleInput.WasaBariPressed) _pendingWasaBari = true;
+            if (StumbleInput.LiftPressed) _pendingLift = true;
+
+            _inputTimer += Time.deltaTime;
+            if (_inputTimer < 1f / SendRate) return;
+            _inputTimer = 0f;
+
+            float camYaw = Camera.main != null ? Camera.main.transform.eulerAngles.y : 0f;
+            SendInputServerRpc(
+                StumbleInput.MoveAxis,
+                StumbleInput.CounterAxis,
+                StumbleInput.SprintHeld,
+                StumbleInput.CenterHeld,
+                StumbleInput.GrabHeld,
+                _pendingPunch,
+                _pendingKick,
+                _pendingJump,
+                _pendingThrowUp,
+                _pendingWasaBari,
+                _pendingLift,
+                camYaw);
+
+            _pendingPunch = false;
+            _pendingKick = false;
+            _pendingJump = false;
+            _pendingThrowUp = false;
+            _pendingWasaBari = false;
+            _pendingLift = false;
+        }
+
+        /// <summary>호스트가 계산한 골반·관절 포즈를 25Hz로 방송한다.</summary>
+        private void TickPoseBroadcast()
+        {
+            if (_visual == null) return;
+
+            _poseTimer += Time.deltaTime;
+            if (_poseTimer < 1f / SendRate) return;
+            _poseTimer = 0f;
+
+            _visual.CapturePose(out Vector3 pos, out Quaternion rot, _sendLimbs);
+            SyncPoseClientRpc(
+                pos, rot,
+                _sendLimbs[0], _sendLimbs[1], _sendLimbs[2],
+                _sendLimbs[3], _sendLimbs[4], _sendLimbs[5],
+                _sendLimbs[6], _sendLimbs[7], _sendLimbs[8]);
         }
 
         [ServerRpc]

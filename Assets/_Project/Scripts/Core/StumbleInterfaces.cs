@@ -42,7 +42,7 @@ namespace Velo.StumbleHome.Core
 
     /// <summary>
     /// G로 등에 업고(사람 들기) 던질 수 있는 몸. 플레이어와 취객 더미가 구현한다.
-    /// 위치는 모두 "목/어깨 기준점"의 월드 좌표로 주고받고, 각 구현이 자기 몸 기준점으로 환산한다.
+    /// 위치는 모두 '업힌 사람의 골반' 월드 좌표로 주고받는다.
     /// </summary>
     public interface IHeavyBody
     {
@@ -52,16 +52,18 @@ namespace Velo.StumbleHome.Core
         /// <summary>지금 누군가에게 업혀 있는지.</summary>
         bool IsCarried { get; }
 
-        /// <summary>업히기 시작. 상대 조작을 막고 몸을 축 늘어뜨린다.</summary>
+        /// <summary>업히기 시작. 상대 조작을 막고 몸을 축 늘어진 자세로 고정한다.</summary>
         void BeginCarried(GameObject carrier);
 
-        /// <summary>업힌 동안 매 프레임 운반자 등 위(목 기준점)로 몸을 옮긴다.</summary>
-        void MoveCarried(Vector3 neckPoint, Quaternion worldRotation);
+        /// <summary>업힌 동안 매 프레임 — 골반을 운반자가 준 자리·방향에 붙인다.</summary>
+        /// <param name="anchor">업힌 사람의 골반이 놓일 월드 좌표(운반자가 계산한다).</param>
+        /// <param name="worldRotation">업힌 사람의 몸이 향할 월드 회전.</param>
+        void MoveCarried(Vector3 anchor, Quaternion worldRotation);
 
-        /// <summary>업기 입력(누름)으로 내려놓을 때. 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
-        void DropCarried(Vector3 neckPoint, Quaternion worldRotation);
+        /// <summary>업기 입력(누름)으로 내려놓을 때. 던지지 않고 발이 땅에 닿는 자리에 살짝 내려놓는다.</summary>
+        void DropCarried(Vector3 anchor, Quaternion worldRotation);
 
         /// <summary>업고 있는 중 좌클릭. 등 뒤로 집어던진다.</summary>
-        void ThrowCarried(Vector3 neckPoint, Quaternion worldRotation, Vector3 impulse);
+        void ThrowCarried(Vector3 anchor, Quaternion worldRotation, Vector3 impulse);
     }
 }
