@@ -396,6 +396,13 @@ namespace Velo.StumbleHome.Obstacles
 
             AlleyPolice police = root.AddComponent<AlleyPolice>();
             police.Configure(patrolLength, guardCorner, facingYaw);
+
+            // 때리기\u00b7발차기 판정과 몸 충돌을 위해 몸통 콜라이더를 남긴다.
+            CapsuleCollider bodyCollider = root.AddComponent<CapsuleCollider>();
+            bodyCollider.height = 1.8f;
+            bodyCollider.radius = 0.34f;
+            bodyCollider.center = new Vector3(0f, 0.9f, 0f);
+
             return root;
         }
 
