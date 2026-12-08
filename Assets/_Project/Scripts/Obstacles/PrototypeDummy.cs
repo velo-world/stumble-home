@@ -85,10 +85,13 @@ namespace Velo.StumbleHome.Obstacles
 
             if (_body != null)
             {
+                bool heavyKick = amount >= 18f;
+                float launchScale = heavyKick ? 1.35f : 1f;
+                float spinScale = heavyKick ? 2.2f : 1f;
                 _body.isKinematic = false;
                 _body.constraints = RigidbodyConstraints.None;
-                _body.AddForceAtPosition(impulse * impulseMultiplier, hitPoint, ForceMode.Impulse);
-                _body.AddTorque(UnityEngine.Random.insideUnitSphere * tumbleTorque, ForceMode.Impulse);
+                _body.AddForceAtPosition(impulse * (impulseMultiplier * launchScale), hitPoint, ForceMode.Impulse);
+                _body.AddTorque(UnityEngine.Random.insideUnitSphere * (tumbleTorque * spinScale), ForceMode.Impulse);
             }
 
             if (!_down) StartCoroutine(GetUpRoutine());

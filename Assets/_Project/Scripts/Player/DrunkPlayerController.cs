@@ -117,8 +117,8 @@ namespace Velo.StumbleHome.Player
         [SerializeField, Min(0f)] private float kickCooldown = 3.5f;
         [SerializeField, Min(0f)] private float kickRange = 1.65f;
         [SerializeField, Min(0f)] private float kickRadius = 0.6f;
-        [SerializeField, Min(0f)] private float kickForce = 13f;
-        [SerializeField, Min(0f)] private float kickAmount = 16f;
+        [SerializeField, Min(0f)] private float kickForce = 22f;
+        [SerializeField, Min(0f)] private float kickAmount = 20f;
         [SerializeField, Min(0.05f)] private float kickAnimDuration = 0.35f;
         [SerializeField, Range(0f, 1f)] private float kickSelfFallChance = 0.18f;
         [SerializeField, Range(0f, 1f)] private float kickSelfFallChanceAtMaxDrunk = 0.55f;
@@ -850,7 +850,10 @@ namespace Velo.StumbleHome.Player
 
             Vector3 fallVelocity = _horizontalVelocity + Vector3.up * Mathf.Max(0f, _verticalVelocity);
             Vector3 tumbleTorque = hitImpulse.HasValue
-                ? Vector3.Cross(Vector3.up, hitImpulse.Value) * 0.45f
+                ? Vector3.Cross(Vector3.up, hitImpulse.Value) * 0.72f + new Vector3(
+                    UnityEngine.Random.Range(-2.5f, 2.5f),
+                    UnityEngine.Random.Range(-3.5f, 3.5f),
+                    UnityEngine.Random.Range(-2.5f, 2.5f))
                 : BodyForward * (-_balance * 4.5f) + Vector3.Cross(Vector3.up, BodyForward) * 3.2f;
 
             _state = MotionState.Falling;
@@ -1011,6 +1014,12 @@ namespace Velo.StumbleHome.Player
         /// <summary>밀치기/차량 충돌 등 외부 힘. Phase 3 훅.</summary>
         public void AddShove(Vector3 impulse)
         {
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.AddPelvisImpulse(impulse * 7.5f);
+                return;
+            }
+
             _horizontalVelocity += new Vector3(impulse.x, 0f, impulse.z) * 0.35f;
             _verticalVelocity = Mathf.Max(_verticalVelocity, impulse.y * 0.2f);
         }
@@ -1095,7 +1104,7 @@ namespace Velo.StumbleHome.Player
                 Vector3 hitPoint = hit.ClosestPoint(center);
                 Vector3 direction = hitPoint - hip;
                 if (direction.sqrMagnitude < 0.0001f) direction = transform.forward;
-                direction.y = Mathf.Max(direction.y, 0.35f);
+                direction.y = Mathf.Max(direction.y, 0.58f);
                 Vector3 impulse = direction.normalized * kickForce;
 
                 IPunchable punchable = hit.GetComponentInParent<IPunchable>();
