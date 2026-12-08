@@ -577,6 +577,24 @@ def check_fake_door_judgement(segments, src, fake_src):
     notes.append(f"가짜 문: 정면 {reach}m/좌우 {lateral}m → 한가운데(반폭 {last_half}m)에서는 미작동, 문 간격 {spacing}m")
 
 
+def check_prop_placement(segments, src):
+    """더미·고양이·경찰·오토바이·체크포인트가 모두 자기 구간 안, 골목 폭 안에 있는지."""
+    placements = []
+    for m in re.finditer(r"_l(\d+)\.SidePoint\(\s*([-\d.f]+)f?\s*,\s*([-\d.f]+)f?\s*\)", src):
+        placements.append(("SidePoint", int(m.group(1)), fnum(m.group(2)), fnum(m.group(3))))
+    for m in re.finditer(r"SpawnPatrol\(_world,\s*_l(\d+)\s*,\s*([-\d.f]+)f?\s*,", src):
+        placements.append(("SpawnPatrol", int(m.group(1)), 0.0, fnum(m.group(2))))
+
+    for kind, leg, distance, lateral in placements:
+        seg = segments[leg - 1]
+        if not -0.001 <= distance <= seg["length"] + 0.001:
+            fail(f"{kind} {seg['name']} 거리 {distance}m가 구간 길이 {seg['length']:.1f}m를 벗어납니다")
+        if abs(lateral) > seg["width"] * 0.5 - 0.5:
+            fail(f"{kind} {seg['name']} 옆 {lateral}m가 골목 반폭 {seg['width'] * 0.5:.2f}m에서 벽에 붙습니다")
+
+    notes.append(f"소품·게이트 배치 {len(placements)}곳: 모두 자기 구간 진행 축·골목 폭 안")
+
+
 def check_csharp_syntax():
     try:
         import glob
@@ -633,6 +651,7 @@ def main():
     check_walls(segments, thickness)
     check_checkpoints(segments, src)
     check_doors(segments, src)
+    check_prop_placement(segments, src)
     check_fake_door_judgement(segments, src, open(FAKE, encoding="utf-8").read())
     check_csharp_syntax()
 
