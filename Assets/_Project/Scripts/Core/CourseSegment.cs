@@ -83,6 +83,21 @@ namespace Velo.StumbleHome.Core
             return Mathf.Clamp(Vector3.Dot(flat, Forward), 0f, Length);
         }
 
+        /// <summary>월드 좌표를 진행 축에 투영한 거리. 구간 밖은 음수나 Length보다 큰 값이 나온다.</summary>
+        public float SignedDistance(Vector3 world)
+        {
+            Vector3 flat = new Vector3(world.x - Origin.x, 0f, world.z - Origin.z);
+            return Vector3.Dot(flat, Forward);
+        }
+
+        /// <summary>월드 좌표가 이 구간의 사각형 안(경계 포함)에 있는지. expand는 사방 여유(m).</summary>
+        public bool Contains(Vector3 world, float expand = 0f)
+        {
+            float along = SignedDistance(world);
+            if (along < -expand || along > Length + expand) return false;
+            return Mathf.Abs(LateralOffset(world)) <= Width * 0.5f + expand;
+        }
+
         /// <summary>월드 좌표의 진행 축 기준 옆 방향 오프셋(m). 오른쪽이 양수.</summary>
         public float LateralOffset(Vector3 world)
         {
