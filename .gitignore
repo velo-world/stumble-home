@@ -65,3 +65,6 @@ desktop.ini
 # Editors
 *.swp
 *.swo
+
+# Python tooling
+__pycache__/
