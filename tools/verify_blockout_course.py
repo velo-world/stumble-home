@@ -11,7 +11,8 @@ Unity 없이 검사한다.
   2. 실제 궤적: 카카오맵 스크린샷에서 뜬 15개 꼭짓점(px)과 구간의 방향·길이가 일치
   3. 꺾임: 인접 구간 사이 각도가 8~120도(곧은 길·되돌아가는 구간 없음)
   4. 구간 겹침: 인접하지 않은 구간 사각형 교차 0, 골목 사이 최소 여유
-  5. 고도: 시작 0 → 도착 27m, 정상 25m(언덕) · 내리막 · 다시 오르막
+  5. 고도: 실사 로드뷰(CP1~CP7) 기준 — 시작 0 → 정상 20.5m(언덕) → 도착 6m,
+     뚜렷한 오르막·완만한 오르막·시원한 내리막이 섞이고 구간 경사가 10%를 넘지 않는지
   6. 벽: 마이터로 이은 벽 목록 — 골목 안으로 들어온 벽 0, 같은 선 위 겹친 벽 0,
      벽으로 둘러싸인 통로의 빈틈(밖에서 안이 보이는 곳) 0
   7. 체크포인트: 구간 안쪽(양 끝 5m 이상), 게이트 폭이 골목 폭 이하
@@ -244,14 +245,25 @@ def check_elevation(segments):
             for i, seg in enumerate(segments) if seg["start"][1] - seg["end"][1] > 0.5]
     if abs(start_y) > TOL:
         fail(f"시작 지면이 {start_y}입니다(0이어야 합니다)")
-    if abs(end_y - 27.0) > TOL:
-        fail(f"도착 지면이 {end_y}입니다(27m)")
-    if not 24.0 <= peak <= 26.0:
-        fail(f"가장 높은 지점이 {peak}m입니다(정상 24~26m)")
-    if len(dips) < 2:
-        fail("내리막 구간이 2개 미만입니다 — 오르막만 있는 평면 코스가 됐습니다")
+    if abs(end_y - 6.0) > TOL:
+        fail(f"도착 지면이 {end_y}입니다(6m)")
+    if not 19.5 <= peak <= 21.5:
+        fail(f"가장 높은 지점이 {peak}m입니다(정상 19.5~21.5m)")
+    if len(dips) < 3:
+        fail(f"내리막 구간이 {len(dips)}개입니다(3개 이상) — 정상 뒤로 내리막이 이어지는 실사 고도 흐름이 아닙니다")
+
+    # 구간마다 경사가 실제 골목 범위(±10%)를 벗어나지 않는지 — 고도 값을 잘못 적은 경우를 잡는다.
+    grades = []
+    for seg in segments:
+        grade = (seg["end"][1] - seg["start"][1]) / seg["length"]
+        grades.append(grade)
+        if abs(grade) > 0.10:
+            fail(f"{seg['name']} 경사가 {grade * 100:+.1f}%입니다(±10% 이내)")
+    steepest = max(range(len(grades)), key=lambda i: abs(grades[i]))
     notes.append(f"고도 0 → 정상 {peak:.1f}m → 도착 {end_y:.1f}m, 내리막 {len(dips)}곳 ("
                  + ", ".join(f"{name} −{drop:.1f}m" for name, drop in dips) + ")")
+    notes.append(f"구간 경사 {min(grades) * 100:+.1f}~{max(grades) * 100:+.1f}% (가장 급한 곳 {segments[steepest]['name']} "
+                 f"{grades[steepest] * 100:+.1f}%)")
 
 
 def height_at(seg, distance):
@@ -304,23 +316,31 @@ def leg_corners(segments, index):
 
 
 def check_floor_seams(segments):
-    """꺾임에서 앞뒤 구간 바닥 높이가 얼마나 벌어지는지. 0.45m를 넘으면 발밑이 꺾인다."""
+    """꺾임에서 두 구간 바닥 판이 만나는 모서리 높이. 0.45m를 넘으면 발밑이 꺾인다.
+
+    바닥 판 모서리 높이는 두 구간 지면의 평균(CornerHeight)이라 판끼리는 언제나 맞물린다.
+    실제로 눈에 보이는 것은 그 평균과 구간 지면의 차이, 곧 원래 높이 차의 절반이다.
+    """
     worst = 0.0
     worst_at = ""
+    worst_raw = 0.0
     for i in range(len(segments) - 1):
         for side in (-1, 1):
             m = miter(segments, i, i + 1, side)
             if not m:
                 continue
             da, db = m
-            step = abs(height_at(segments[i], da) - height_at(segments[i + 1], db))
+            raw = abs(height_at(segments[i], da) - height_at(segments[i + 1], db))
+            step = raw * 0.5
             if step > worst:
                 worst = step
                 worst_at = f"{segments[i]['name']}-{segments[i + 1]['name']} {'좌' if side < 0 else '우'}"
+            worst_raw = max(worst_raw, raw)
             if step > 0.45:
                 fail(f"바닥 이음매 {segments[i]['name']}-{segments[i + 1]['name']} {'좌' if side < 0 else '우'}에서 "
-                     f"높이가 {step:.2f}m 벌어집니다")
-    notes.append(f"바닥 이음매: 꺾임마다 두 구간 지면 높이 차 최대 {worst:.2f}m({worst_at}) — 평균 높이로 맞물림")
+                     f"모서리가 구간 지면에서 {step:.2f}m 벌어집니다")
+    notes.append(f"바닥 이음매: 꺾임마다 모서리 높이가 구간 지면에서 최대 {worst:.2f}m 어긋남({worst_at}), "
+                 f"두 판 높이 차는 최대 {worst_raw:.2f}m — 평균 높이로 맞물려 틈·단차 0")
 
 
 def chevrons(segments):

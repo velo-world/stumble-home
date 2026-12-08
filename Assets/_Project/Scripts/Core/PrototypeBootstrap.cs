@@ -272,47 +272,47 @@ namespace Velo.StumbleHome.Core
             _path = new CoursePath();
             _corridorList.Clear();
 
-            // 1. 출발(강남역 먹자골목) → 북북서 39m — 테헤란로1길 입구, 평지
-            _l1 = AddRoute(new Vector3(0f, 0f, 0f), new Vector3(-0.43f, 0f, 0.90f), 39.3f, 7.5f, 1.2f);
+            // 1. 출발(강남역 먹자골목) → 북북서 39m — 테헤란로1길 입구, 거의 평지(살짝 오름)
+            _l1 = AddRoute(new Vector3(0f, 0f, 0f), new Vector3(-0.43f, 0f, 0.90f), 39.3f, 7.5f, 1.0f);
 
-            // 2. 동쪽 75m — 강남대로100길, 완만한 오르막
-            _l2 = AddRoute(_l1.EndPoint, new Vector3(1f, 0f, 0.01f), 74.8f, 7.5f, 3.0f);
+            // 2. 동쪽 75m — 강남대로100길, 사진처럼 앞으로 확 올라가는 뚜렷한 오르막(8.7%)
+            _l2 = AddRoute(_l1.EndPoint, new Vector3(1f, 0f, 0.01f), 74.8f, 7.5f, 7.5f);
 
-            // 3. 북동 83m — 언덕 진입, 뚜렷한 오르막
-            _l3 = AddRoute(_l2.EndPoint, new Vector3(0.55f, 0f, 0.83f), 83.2f, 7.5f, 8.4f);
+            // 3. 북동 83m — 언덕 진입, 완만한 오르막(6.0%)
+            _l3 = AddRoute(_l2.EndPoint, new Vector3(0.55f, 0f, 0.83f), 83.2f, 7.5f, 12.5f);
 
-            // 4. 북동 26m — 봉은사로18길 스위치백 위
-            _l4 = AddRoute(_l3.EndPoint, new Vector3(0.71f, 0f, 0.71f), 26.3f, 8f, 10.4f);
+            // 4. 북동 26m — 봉은사로18길 스위치백 위, 완만한 오르막
+            _l4 = AddRoute(_l3.EndPoint, new Vector3(0.71f, 0f, 0.71f), 26.3f, 8f, 14.0f);
 
-            // 5. 남동 26m — 스위치백 아래(잠깐 꺾여 내려선다)
-            _l5 = AddRoute(_l4.EndPoint, new Vector3(0.85f, 0f, -0.52f), 26.2f, 8f, 9.4f);
+            // 5. 남동 26m — 스위치백, 높이를 그대로 두고 방향만 꺾는 평지
+            _l5 = AddRoute(_l4.EndPoint, new Vector3(0.85f, 0f, -0.52f), 26.2f, 8f, 14.0f);
 
-            // 6. 동북동 89m — 봉은사로6길 긴 오르막
-            _l6 = AddRoute(_l5.EndPoint, new Vector3(0.93f, 0f, 0.37f), 88.7f, 8f, 17.4f);
+            // 6. 동북동 89m — 봉은사로6길, 사진처럼 거의 평지인 긴 길(1.7%)
+            _l6 = AddRoute(_l5.EndPoint, new Vector3(0.93f, 0f, 0.37f), 88.7f, 8f, 15.5f);
 
-            // 7. 북동 76m — 언덕 중턱
-            _l7 = AddRoute(_l6.EndPoint, new Vector3(0.57f, 0f, 0.82f), 75.8f, 8f, 21.4f);
+            // 7. 북동 76m — 언덕 중턱, 다시 오르막(5.3%)
+            _l7 = AddRoute(_l6.EndPoint, new Vector3(0.57f, 0f, 0.82f), 75.8f, 8f, 19.5f);
 
-            // 8. 북동 29m — 정상(가장 높은 골목)
-            _l8 = AddRoute(_l7.EndPoint, new Vector3(0.71f, 0f, 0.71f), 28.6f, 8f, 25.0f);
+            // 8. 북동 29m — 정상(가장 높은 골목), 완만히 오른 뒤 교차로
+            _l8 = AddRoute(_l7.EndPoint, new Vector3(0.71f, 0f, 0.71f), 28.6f, 8f, 20.5f);
 
-            // 9. 남동 65m — 강남대로110길 내리막
-            _l9 = AddRoute(_l8.EndPoint, new Vector3(0.84f, 0f, -0.54f), 65.1f, 8f, 20.0f);
+            // 9. 남동 65m — 강남대로110길, 완만한 내리막 시작(-3.8%)
+            _l9 = AddRoute(_l8.EndPoint, new Vector3(0.84f, 0f, -0.54f), 65.1f, 8f, 18.0f);
 
-            // 10. 동쪽 117m — 동쪽 횡단, 완만한 내리막
-            _l10 = AddRoute(_l9.EndPoint, new Vector3(0.99f, 0f, 0.15f), 117.1f, 7.5f, 18.0f);
+            // 10. 동쪽 117m — 동쪽 횡단, 뚜렷한 내리막(-5.1%)
+            _l10 = AddRoute(_l9.EndPoint, new Vector3(0.99f, 0f, 0.15f), 117.1f, 7.5f, 12.0f);
 
-            // 11. 남남동 102m — 봉은사로24길 남하, 다시 오르막
-            _l11 = AddRoute(_l10.EndPoint, new Vector3(0.39f, 0f, -0.92f), 102.1f, 7.5f, 23.0f);
+            // 11. 남남동 102m — 봉은사로24길 남하, 앞 건물이 아래로 내려다보이는 급내리막(-7.3%)
+            _l11 = AddRoute(_l10.EndPoint, new Vector3(0.39f, 0f, -0.92f), 102.1f, 7.5f, 4.5f);
 
-            // 12. 동쪽 40m — 테헤란로19길 빌라촌 진입
-            _l12 = AddRoute(_l11.EndPoint, new Vector3(1f, 0f, 0.01f), 39.9f, 6.5f, 24.6f);
+            // 12. 동쪽 40m — 테헤란로19길 빌라촌 진입, 평지
+            _l12 = AddRoute(_l11.EndPoint, new Vector3(1f, 0f, 0.01f), 39.9f, 6.5f, 4.5f);
 
-            // 13. 남동 14m — 빌라 골목 한 번 꺾임
-            _l13 = AddRoute(_l12.EndPoint, new Vector3(0.49f, 0f, -0.87f), 14.4f, 6f, 25.4f);
+            // 13. 남동 14m — 빌라 골목 한 번 꺾임, 살짝 오름
+            _l13 = AddRoute(_l12.EndPoint, new Vector3(0.49f, 0f, -0.87f), 14.4f, 6f, 5.0f);
 
-            // 14. 동쪽 36m — 도착 골목, 현관문 4개
-            _l14 = AddRoute(_l13.EndPoint, new Vector3(1f, 0f, 0f), 35.5f, 6f, 27.0f);
+            // 14. 동쪽 36m — 도착 골목, 현관문 4개, 빌라 입구로 살짝 오름
+            _l14 = AddRoute(_l13.EndPoint, new Vector3(1f, 0f, 0f), 35.5f, 6f, 6.0f);
 
             _legs = _corridorList.ToArray();
 
