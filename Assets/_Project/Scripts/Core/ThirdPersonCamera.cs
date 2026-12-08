@@ -19,6 +19,14 @@ namespace Velo.StumbleHome.Core
         [SerializeField] private float lookAtHeight = 1.0f;
         [SerializeField, Min(0.1f)] private float followSharpness = 14f;
 
+        [Header("벽 회피")]
+        [Tooltip("벽에 가려 카메라를 당길 때 유지하는 최소 거리(m).")]
+        [SerializeField, Min(0.1f)] private float minWallDistance = 0.6f;
+        [Tooltip("장애물이 사라진 뒤 원래 거리로 돌아오는 부드러움(작을수록 천천히).")]
+        [SerializeField, Min(0.1f)] private float wallReleaseSharpness = 6f;
+        [Tooltip("사람을 업고 있을 때 추종 부드러움 배율(작을수록 몸 흔들림을 덜 탄다).")]
+        [SerializeField, Range(0.2f, 1f)] private float carryingFollowScale = 0.75f;
+
         [Header("시점")]
         [Tooltip("픽셀당 회전 각도(도).")]
         [SerializeField, Min(0.01f)] private float mouseSensitivity = 0.22f;
@@ -34,6 +42,7 @@ namespace Velo.StumbleHome.Core
         private float _yaw;
         private float _pitch = 26f;
         private float _smoothedRoll;
+        private float _wallDistance = -1f;
 
         public Transform Target => target;
         public float MouseSensitivity
@@ -93,8 +102,12 @@ namespace Velo.StumbleHome.Core
             Vector3 focus = followPos + Vector3.up * lookAtHeight;
             Vector3 desiredPosition = followPos + Vector3.up * heightOffset + orbit * (Vector3.back * distance);
 
+            // 업고 있는 사람은 나와 카메라 사이에 있어도 장애물이 아니다.
+            Transform carryRoot = _playerController != null ? _playerController.CurrentCarryTransform : null;
+            bool carrying = carryRoot != null;
+
             // 벽에 끼지 않도록 대상 → 카메라 사이에 장애물이 있으면 당긴다.
-            // 플레이어 자신의 CharacterController는 후보에서 제외한다.
+            // 플레이어 자신의 CharacterController와 등에 업힌 몸은 후보에서 제외한다.
             Vector3 castDirection = desiredPosition - focus;
             float castDistance = castDirection.magnitude;
             if (castDistance > 0.01f)
@@ -104,15 +117,36 @@ namespace Velo.StumbleHome.Core
                 float nearest = castDistance;
                 for (int i = 0; i < hits.Length; i++)
                 {
-                    if (hits[i].collider == null) continue;
-                    if (hits[i].collider.transform.IsChildOf(target)) continue;
+                    Collider hitCollider = hits[i].collider;
+                    if (hitCollider == null) continue;
+
+                    Transform hitTransform = hitCollider.transform;
+                    if (hitTransform.IsChildOf(target)) continue;
+                    if (carryRoot != null && hitTransform.IsChildOf(carryRoot)) continue;
+
+                    IHeavyBody heavy = hitCollider.GetComponentInParent<IHeavyBody>();
+                    if (heavy != null && heavy.IsCarried) continue;
+
                     if (hits[i].distance < nearest) nearest = hits[i].distance;
                 }
 
-                if (nearest < castDistance) desiredPosition = focus + castVector * Mathf.Max(0.6f, nearest - 0.1f);
+                if (nearest < castDistance)
+                {
+                    // 벽을 만나면 빠르게 당기고, 벗어나면 천천히 풀어 화면이 툭 튀지 않게 한다.
+                    float wanted = Mathf.Max(minWallDistance, nearest - 0.1f);
+                    _wallDistance = _wallDistance < 0f ? wanted : Mathf.Lerp(_wallDistance, wanted, 1f - Mathf.Exp(-18f * dt));
+                }
+                else
+                {
+                    _wallDistance = _wallDistance < 0f ? castDistance : Mathf.Lerp(_wallDistance, castDistance, 1f - Mathf.Exp(-wallReleaseSharpness * dt));
+                }
+
+                desiredPosition = focus + castVector * Mathf.Min(_wallDistance, castDistance);
             }
 
-            transform.position = Vector3.Lerp(transform.position, desiredPosition, 1f - Mathf.Exp(-followSharpness * dt));
+            // 업힌 사람의 무게로 몸이 더 흔들리므로 추종을 조금 무디게 해 카메라가 떨리지 않게 한다.
+            float follow = followSharpness * (carrying ? carryingFollowScale : 1f);
+            transform.position = Vector3.Lerp(transform.position, desiredPosition, 1f - Mathf.Exp(-follow * dt));
 
             float stagger = drunkMeter != null ? drunkMeter.NormalizedStagger : 0f;
             float targetRoll = Mathf.Sin(Time.time * 1.7f) * rollAmount * stagger;

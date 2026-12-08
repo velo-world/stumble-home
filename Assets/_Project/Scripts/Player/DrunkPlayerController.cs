@@ -186,6 +186,9 @@ namespace Velo.StumbleHome.Player
         /// <summary>지금 누군가를 등에 업고 있는지.</summary>
         public bool IsCarrying => _carriedBody != null;
 
+        /// <summary>지금 업고 있는 몸의 루트(없으면 null). 카메라 벽 판정에서 업힌 몸을 무시하는 데 쓴다.</summary>
+        public Transform CurrentCarryTransform => _carriedTransform;
+
         /// <summary>지금 다른 사람에게 업혀 있는지(조작 불가).</summary>
         public bool IsCarried => _isCarried;
 
