@@ -23,11 +23,14 @@ Unity 없이 검사한다.
  12. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (없으면 건너뜀)
 """
 
+import glob
 import math
 import re
 import sys
 
-SRC = "Assets/_Project/Scripts/Core/PrototypeBootstrap.cs"
+# PrototypeBootstrap은 책임별 partial로 나뉘어 있다(.Course/.Stubs/.Entrance/.Scene).
+# 코스 선언·상수·배치가 여러 파일에 흩어져 있으므로 전부 이어 붙여서 읽는다.
+SRC_GLOB = "Assets/_Project/Scripts/Core/PrototypeBootstrap*.cs"
 FAKE = "Assets/_Project/Scripts/Obstacles/FakeHomeDoor.cs"
 HOME = "Assets/_Project/Scripts/Obstacles/HomeDoor.cs"
 
@@ -72,8 +75,15 @@ def fnum(text):
     return float(text.replace("f", ""))
 
 
+def read_bootstrap_src():
+    paths = sorted(glob.glob(SRC_GLOB))
+    if not paths:
+        fail("PrototypeBootstrap 소스를 찾지 못했습니다: " + SRC_GLOB)
+    return "\n".join(open(path, encoding="utf-8").read() for path in paths)
+
+
 def parse_course():
-    src = open(SRC, encoding="utf-8").read()
+    src = read_bootstrap_src()
     pattern = re.compile(
         r"(_l\d+)\s*=\s*AddRoute\(\s*"
         r"(new Vector3\(\s*([-\d.f]+),\s*([-\d.f]+),\s*([-\d.f]+)\s*\)|_l\d+\.EndPoint)\s*,\s*"
