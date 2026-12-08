@@ -28,7 +28,8 @@ for candidate in ("Noto Sans CJK KR", "NanumGothic", "Malgun Gothic", "IPAGothic
 plt.rcParams["axes.unicode_minus"] = False
 
 from verify_blockout_course import (parse_course, chevrons, wall_runs, leg_corners,
-                                    side_point, fnum, SRC)
+                                    side_point, fnum, SRC, parse_stubs, stub_layouts,
+                                    stub_wall_runs, as_ccw)
 
 WALL_COLOR = "#3b4757"
 WALL_EDGE = "#0f172a"
@@ -36,6 +37,21 @@ FLOOR_COLOR = "#d8dade"
 DOOR_COLOR = "#2a7d4f"
 FAKE_DOOR_COLOR = "#8a5a2b"
 CHECK_COLOR = "#1d4ed8"
+STUB_FLOOR = "#eef2f7"
+STUB_WALL = "#7c8695"
+STUB_EDGE = "#64748b"
+BLOCKER_COLOR = "#d97706"
+STUB_LABELS = [
+    "S1 맘스터치 사거리 · 북",
+    "S2 비비안앤스탠리 앞 · 남동",
+    "S3 라브리크서울 사거리 · 북서",
+    "S4 봉은사로6길 진입 · 남남동",
+    "S5 보보스힐 사거리 · 북동",
+    "S6 더까페 앞 사거리 · 남",
+    "S7 라리브빌리온 앞 · 동북동",
+    "S8 원츠 사거리 · 남",
+    "S9 빌라촌 T자 골목 · 남",
+]
 LABELS = ["테헤란로1길", "강남대로100길", "언덕 진입", "봉은사로18길", "스위치백", "봉은사로6길",
           "언덕 중턱", "정상", "강남대로110길", "동쪽 횡단", "봉은사로24길", "테헤란로19길 진입",
           "빌라 꺾임", "도착 골목"]
@@ -48,6 +64,15 @@ def main():
     thickness = fnum(open(SRC, encoding="utf-8").read().split("WallThickness = ")[1].split("f")[0])
     quads = chevrons(segments)
     runs = wall_runs(segments, thickness)
+
+    pier_match = __import__("re").search(r"StubCornerPier\s*=\s*([\d.f]+)", src)
+    pier = fnum(pier_match.group(1)) if pier_match else 0.6
+    stubs = stub_layouts(segments, parse_stubs(src), pier)
+    openings = {}
+    for stub in stubs:
+        openings.setdefault((stub["leg"], stub["side"]), []).append((stub["mouth"], stub["mouth_end"]))
+    runs = wall_runs(segments, thickness, openings=openings)
+    stub_runs = stub_wall_runs(segments, stubs, thickness=thickness)
 
     checkpoints = [fnum(v) for v in __import__("re").findall(
         r"[-\d.f]+", __import__("re").search(r"CheckpointDistances\s*=\s*\{([^}]*)\}", src).group(1))]
@@ -67,6 +92,11 @@ def main():
     for q in quads:
         ax.add_patch(Polygon(q, closed=True, facecolor=FLOOR_COLOR, edgecolor="none", zorder=1))
 
+    # 뻗은 길 바닥 — 점선 테두리와 연한 바탕으로 본선과 구분한다.
+    for stub in stubs:
+        ax.add_patch(Polygon(stub["quad"], closed=True, facecolor=STUB_FLOOR, edgecolor=STUB_EDGE,
+                             linestyle=(0, (4, 2.5)), linewidth=0.9, zorder=2))
+
     # 벽
     for run in runs:
         o, u, n = run["origin"], run["u"], run["n"]
@@ -77,6 +107,30 @@ def main():
                 (a[0] + n[0] * thickness, a[1] + n[1] * thickness)]
         ax.add_patch(Polygon(quad, closed=True, facecolor=WALL_COLOR, edgecolor=WALL_EDGE,
                              linewidth=0.3, zorder=3))
+
+    # 뻗은 길 벽 — 본선과 같은 높이지만 평면도에서는 연한 색으로 구분한다.
+    for run in stub_runs:
+        o, u, n = run["origin"], run["u"], run["n"]
+        d0, d1 = run["d0"], run["d1"]
+        a = (o[0] + u[0] * d0, o[1] + u[1] * d0)
+        b = (o[0] + u[0] * d1, o[1] + u[1] * d1)
+        quad = [a, b, (b[0] + n[0] * thickness, b[1] + n[1] * thickness),
+                (a[0] + n[0] * thickness, a[1] + n[1] * thickness)]
+        ax.add_patch(Polygon(quad, closed=True, facecolor=STUB_WALL, edgecolor=STUB_EDGE,
+                             linewidth=0.3, zorder=3))
+
+    # 뻗은 길 차단 앵커(StubBlocker) — 입구 4.5m 안쪽의 교체 지점.
+    for stub in stubs:
+        px, pz = stub["blocker"]
+        half = stub["width"] * 0.5
+        along = segments[stub["leg"]]["forward"]
+        p1 = (px - along[0] * half, pz - along[1] * half)
+        p2 = (px + along[0] * half, pz + along[1] * half)
+        ax.plot([p1[0], p2[0]], [p1[1], p2[1]], color=BLOCKER_COLOR, linewidth=2.6, zorder=6)
+        ax.add_patch(Circle((px, pz), 0.7, color="white", zorder=7))
+        ax.add_patch(Circle((px, pz), 0.7, facecolor="none", edgecolor=BLOCKER_COLOR, linewidth=1.4, zorder=7))
+        ax.text(px, pz, f"S{stub['index'] + 1}", fontsize=6.2, ha="center", va="center",
+                color=BLOCKER_COLOR, fontweight="bold", zorder=8)
 
     # 구간 이름 — 좁은 빌라 골목(12~14구간)은 한 번에 묶어 적는다.
     for i, seg in enumerate(segments):
@@ -133,7 +187,7 @@ def main():
                 ha="center", zorder=8, arrowprops=dict(arrowstyle="-", color="#b91c1c", lw=0.9))
 
     ax.set_aspect("equal")
-    ax.set_title("취중귀가 STUMBLE HOME · 817m 블록아웃 — 강남역 먹자골목 → 역삼동 빌라촌",
+    ax.set_title("취중귀가 STUMBLE HOME · 817m 블록아웃 — 강남역 먹자골목 → 역삼동 빌라촌 (뻗은 길 9곳)",
                  fontsize=13, fontweight="bold", pad=10)
     ax.set_xlabel("동쪽 (m)", fontsize=9)
     ax.set_ylabel("북쪽 (m)", fontsize=9)
@@ -162,8 +216,19 @@ def main():
         Line2D([], [], marker="o", color="none", markerfacecolor=DOOR_COLOR, markersize=8, label="진짜 현관문"),
         Line2D([], [], marker="o", color="none", markerfacecolor=FAKE_DOOR_COLOR, markersize=8, label="가짜 현관문 3개"),
         Line2D([], [], color=WALL_COLOR, linewidth=6, label="골목 벽 (전 구간 3.8m 한 높이)"),
+        Line2D([], [], color=STUB_EDGE, linewidth=1.6, linestyle=(0, (4, 2.5)),
+               marker="s", markerfacecolor=STUB_FLOOR, markeredgecolor=STUB_EDGE, markersize=9,
+               label="뻗은 길 9곳 (15~18m, 막다른 가지)"),
+        Line2D([], [], color=BLOCKER_COLOR, linewidth=2.6, marker="o", markerfacecolor="white",
+               markeredgecolor=BLOCKER_COLOR, markersize=7, label="StubBlocker 차단 앵커 (입구 4.5m)"),
     ]
     ax.legend(handles=handles, loc="upper left", fontsize=8.5, framealpha=0.92)
+
+    # 뻗은 길 목록 — 오른쪽 위 빈 자리에 적는다.
+    ax.text(0.985, 0.975, "뻗은 길(Stub) · 교체용 차단 앵커\n" + "\n".join(STUB_LABELS),
+            transform=ax.transAxes, fontsize=7.6, ha="right", va="top", linespacing=1.45,
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="white", edgecolor="#cbd5e1", alpha=0.94),
+            zorder=9)
 
     # 고도
     xs, ys = [0.0], [segments[0]["start"][1]]

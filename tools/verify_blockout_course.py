@@ -16,7 +16,10 @@ Unity 없이 검사한다.
      벽으로 둘러싸인 통로의 빈틈(밖에서 안이 보이는 곳) 0
   7. 체크포인트: 구간 안쪽(양 끝 5m 이상), 게이트 폭이 골목 폭 이하
   8. 현관문 4개: 마지막 구간 안, 진짜 1개(가장 안쪽), 가짜 문 판정이 골목 한가운데서 걸리지 않음
-  9. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (없으면 건너뜀)
+  9. 뻗은 길(Stub): 9곳 · 길이 15~20m · 입구 폭 = 그 구간 폭 · 바닥 단차 0 · 차단 앵커가 입구 4~5m 안쪽
+ 10. 뻗은 길 배치: 다른 본선 구간·다른 뻗은 길과 겹침 0, 벽 줄이 정확히 그 입구만큼 비어 있음
+ 11. 뻗은 길 벽: 3.8m 한 높이, 골목(본선·가지) 안으로 들어온 벽 0, 가지까지 포함한 맵의 빈틈 0
+ 12. C# 구문: Assets 아래 모든 .cs를 tree-sitter C# 문법으로 파싱해 오류 노드 0 (없으면 건너뜀)
 """
 
 import math
@@ -29,6 +32,7 @@ HOME = "Assets/_Project/Scripts/Obstacles/HomeDoor.cs"
 
 TOL = 1e-3
 MAX_MITER = 12.0
+EXPECTED_STUB_COUNT = 9
 
 # 카카오맵 스크린샷(attachments/2026-12-08/IMG_0052)에서 뽑은 파란 실선 꼭짓점.
 # x는 동쪽, y는 남쪽 픽셀. 위에서 아래로 걸은 순서.
@@ -329,31 +333,46 @@ def chevrons(segments):
     return quads
 
 
-def wall_runs(segments, thickness, wall_seam=0.0):
-    """PrototypeBootstrap.BuildAlleyWalls와 같은 순서로 벽 줄을 만든다."""
+def wall_runs(segments, thickness, wall_seam=0.0, openings=None):
+    """PrototypeBootstrap.BuildAlleyWalls와 같은 순서로 벽 줄을 만든다.
+
+    openings: {(구간 index, 쪽): [(입구 시작, 입구 끝)]} — 뻗은 길 입구는 벽을 세우지 않는다.
+    """
     runs = []
+    openings = openings or {}
     for i, seg in enumerate(segments):
         sl, sr, el, er = leg_corners(segments, i)
         for side in (-1, 1):
             d0 = sl if side < 0 else sr
             d1 = el if side < 0 else er
-            if i > 0 and d0 < 0.0:
-                d0 -= thickness * 0.5
             if i < len(segments) - 1 and d1 > seg["length"]:
                 d1 += thickness * 0.5
-            if d1 - d0 <= 0.05:
-                continue
-            origin = side_point(seg, 0.0, side * seg["width"] * 0.5)
-            runs.append({
-                "owner": i,
-                "kind": "side",
-                "side": side,
-                "origin": origin,
-                "u": seg["forward"],
-                "n": (right_normal(seg)[0] * side, right_normal(seg)[1] * side),
-                "d0": d0,
-                "d1": d1,
-            })
+
+            holes = openings.get((i, side))
+            if holes:
+                start = d0
+                if i > 0 and d0 < 0.0:
+                    start -= thickness * 0.5
+                pieces = [(start, holes[0][0]), (holes[0][1], d1)]
+            else:
+                if i > 0 and d0 < 0.0:
+                    d0 -= thickness * 0.5
+                pieces = [(d0, d1)]
+
+            for p0, p1 in pieces:
+                if p1 - p0 <= 0.05:
+                    continue
+                origin = side_point(seg, 0.0, side * seg["width"] * 0.5)
+                runs.append({
+                    "owner": i,
+                    "kind": "side",
+                    "side": side,
+                    "origin": origin,
+                    "u": seg["forward"],
+                    "n": (right_normal(seg)[0] * side, right_normal(seg)[1] * side),
+                    "d0": p0,
+                    "d1": p1,
+                })
 
     first, last = segments[0], segments[-1]
     for seg, distance, normal_sign in ((first, 0.0, -1.0), (last, last["length"], 1.0)):
@@ -371,6 +390,114 @@ def wall_runs(segments, thickness, wall_seam=0.0):
     return runs
 
 
+def parse_stubs(src):
+    """PrototypeBootstrap.StubRoads 표를 읽는다."""
+    start = src.find("StubRoads =")
+    if start < 0:
+        fail("StubRoads 표가 없습니다")
+        return []
+
+    body_start = src.index("{", start)
+    body_end = src.index("\n        };", body_start)
+    body = src[body_start:body_end]
+
+    specs = []
+    for m in re.finditer(
+        r'new\s+StubSpec\(\s*"([A-Za-z0-9_]+)"\s*,\s*(\d+)\s*,\s*([-\d.f]+)\s*,\s*([-\d.f]+)\s*\)',
+        body,
+    ):
+        specs.append({
+            "name": m.group(1),
+            "corner": int(m.group(2)),
+            "length": fnum(m.group(3)),
+            "blocker": fnum(m.group(4)),
+        })
+
+    if not specs:
+        fail("StubRoads 표에서 new StubSpec 항목을 찾지 못했습니다")
+    return specs
+
+
+def stub_layouts(segments, specs, pier):
+    """PrototypeBootstrap.BuildStubLayouts와 같은 규칙으로 가지의 바닥·벽·차단 앵커 좌표를 푼다."""
+    layouts = []
+    for index, spec in enumerate(specs):
+        corner = spec["corner"]
+        if corner < 0 or corner + 1 >= len(segments):
+            fail(f"뻗은 길 {spec['name']}의 꺾임 번호 {corner + 1}가 범위를 벗어납니다")
+            continue
+
+        incoming, outgoing = segments[corner], segments[corner + 1]
+        turn = cross2(incoming["forward"], outgoing["forward"])
+        side = 1 if turn > 0 else -1
+        sl, sr, _, _ = leg_corners(segments, corner + 1)
+        mouth = (sl if side < 0 else sr) + pier
+        width = outgoing["width"]
+        half = width * 0.5
+        rn = right_normal(outgoing)
+        outward = (rn[0] * side, rn[1] * side)
+
+        a = side_point(outgoing, mouth, side * half)
+        b = side_point(outgoing, mouth + width, side * half)
+        far_b = (b[0] + outward[0] * spec["length"], b[1] + outward[1] * spec["length"])
+        far_a = (a[0] + outward[0] * spec["length"], a[1] + outward[1] * spec["length"])
+        blocker = (a[0] + outgoing["forward"][0] * width * 0.5 + outward[0] * spec["blocker"],
+                   a[1] + outgoing["forward"][1] * width * 0.5 + outward[1] * spec["blocker"])
+
+        layouts.append({
+            "index": index,
+            "name": spec["name"],
+            "blocker_name": f"StubBlocker_{index + 1:02d}_{spec['name']}",
+            "corner": corner,
+            "leg": corner + 1,
+            "side": side,
+            "mouth": mouth,
+            "miter": mouth - pier,
+            "mouth_end": mouth + width,
+            "width": width,
+            "length": spec["length"],
+            "blocker_distance": spec["blocker"],
+            "outward": outward,
+            "quad": [a, b, far_b, far_a],
+            "blocker": blocker,
+            "height_a": trunk_floor_height(segments, corner + 1, side, mouth),
+            "height_b": trunk_floor_height(segments, corner + 1, side, mouth + width),
+        })
+    return layouts
+
+
+def stub_wall_runs(segments, layouts, wall_seam=0.01, thickness=0.55):
+    """PrototypeBootstrap.BuildStubWalls와 같은 순서로 가지 벽 줄을 만든다."""
+    runs = []
+    for stub in layouts:
+        outgoing = segments[stub["leg"]]
+        a, b = stub["quad"][0], stub["quad"][1]
+        out = stub["outward"]
+        length = stub["length"]
+
+        runs.append({"owner": stub["leg"], "kind": "stubMouth", "stub": stub["name"], "side": stub["side"],
+                     "origin": a, "u": out, "n": (-outgoing["forward"][0], -outgoing["forward"][1]),
+                     "d0": 0.0, "d1": length + thickness})
+        runs.append({"owner": stub["leg"], "kind": "stubInner", "stub": stub["name"], "side": stub["side"],
+                     "origin": b, "u": out, "n": outgoing["forward"],
+                     "d0": 0.0, "d1": length + thickness})
+        runs.append({"owner": stub["leg"], "kind": "stubEnd", "stub": stub["name"], "side": stub["side"],
+                     "origin": (a[0] + out[0] * length, a[1] + out[1] * length),
+                     "u": outgoing["forward"], "n": out,
+                     "d0": -wall_seam, "d1": stub["width"] + wall_seam})
+    return runs
+
+
+def as_ccw(quad):
+    """quad_inset이 안쪽을 양수로 보도록 반시계 방향으로 맞춘다."""
+    area = 0.0
+    for i in range(4):
+        x0, z0 = quad[i]
+        x1, z1 = quad[(i + 1) % 4]
+        area += x0 * z1 - x1 * z0
+    return quad if area >= 0.0 else list(reversed(quad))
+
+
 def quad_inset(quad, point):
     """사변형 안쪽으로 들어간 깊이(m). 밖이면 음수."""
     depth = 1e9
@@ -385,9 +512,15 @@ def quad_inset(quad, point):
     return depth
 
 
-def check_walls(segments, thickness):
-    runs = wall_runs(segments, thickness)
-    quads = chevrons(segments)
+def check_walls(segments, thickness, layouts):
+    openings = {}
+    for stub in layouts:
+        openings.setdefault((stub["leg"], stub["side"]), []).append((stub["mouth"], stub["mouth_end"]))
+
+    runs = wall_runs(segments, thickness, openings=openings)
+    trunk_runs = len(runs)
+    runs += stub_wall_runs(segments, layouts, thickness=thickness)
+    quads = chevrons(segments) + [as_ccw(stub["quad"]) for stub in layouts]
 
     # 1) 벽이 골목 안으로 들어오지 않는지 (안쪽 면이 보행 영역 안쪽에 있으면 안 된다)
     #    폭이 바뀌는 꺾임 모서리에서는 몇 cm가 겹치는 것이 정상이라 15cm까지만 봐준다.
@@ -409,7 +542,7 @@ def check_walls(segments, thickness):
     if intrude:
         fail(f"벽 {intrude}줄이 골목 안쪽으로 {deepest:.2f}m 들어와 있습니다")
     else:
-        notes.append(f"벽 안쪽 면이 골목으로 들어온 최대 깊이 {max(0.0, deepest) * 100:.0f}cm (꺾임 모서리 여유)")
+        notes.append(f"벽 안쪽 면이 골목으로 들어온 최대 깊이 {max(0.0, deepest) * 100:.0f}cm (골목·뻗은 길 {len(quads)}면 기준)")
 
     # 2) 같은 선 위에서 두 벽이 겹치지 않는지
     duplicates = 0
@@ -424,7 +557,9 @@ def check_walls(segments, thickness):
             perpendicular = abs(px * a["u"][1] - pz * a["u"][0])
             if perpendicular > 0.02:
                 continue
-            tb0 = px * a["u"][0] + pz * a["u"][1]
+            bx = px + b["u"][0] * b["d0"]
+            bz = pz + b["u"][1] * b["d0"]
+            tb0 = bx * a["u"][0] + bz * a["u"][1]
             tb1 = tb0 + (b["d1"] - b["d0"])
             overlap = min(a["d1"], tb1) - max(a["d0"], tb0)
             if overlap > 0.05:
@@ -432,14 +567,14 @@ def check_walls(segments, thickness):
                 fail(f"벽 {a['owner']}({a['kind']}{a['side']:+d})와 {b['owner']}({b['kind']}{b['side']:+d})가 "
                      f"{overlap:.2f}m 겹칩니다")
     if duplicates == 0:
-        notes.append(f"벽 {len(runs)}줄: 골목 침범 0, 같은 선 위 겹침 0")
+        notes.append(f"벽 {len(runs)}줄(본선 {trunk_runs} · 뻗은 길 {len(runs) - trunk_runs}): 골목 침범 0, 같은 선 위 겹침 0")
 
     # 3) 통로가 벽으로 닫혀 있는지 (바깥에서 안이 보이는 빈틈 0)
     leaks, clusters = leak_cells(quads, runs, thickness, 0.2)
     if leaks:
         fail(f"벽 빈틈 {leaks}칸({len(clusters)}곳): " + ", ".join(f"({x:.1f}, {z:.1f})" for x, z in clusters[:6]))
     else:
-        notes.append("벽 닫힘: 바깥에서 골목 안이 보이는 빈틈 0칸 (0.2m 격자)")
+        notes.append(f"벽 닫힘: 바깥에서 골목·뻗은 길 안이 보이는 빈틈 0칸 (0.2m 격자)")
 
 
 def leak_cells(quads, runs, thickness, res):
@@ -595,6 +730,205 @@ def check_prop_placement(segments, src):
     notes.append(f"소품·게이트 배치 {len(placements)}곳: 모두 자기 구간 진행 축·골목 폭 안")
 
 
+def check_stubs(segments, layouts, thickness, src, wall_height):
+    """뻗은 길 9곳의 배치·바닥·차단 앵커·벽 개구부 검사."""
+    if len(layouts) != EXPECTED_STUB_COUNT:
+        fail(f"뻗은 길이 {EXPECTED_STUB_COUNT}곳이 아니라 {len(layouts)}곳입니다")
+
+    names = [stub["name"] for stub in layouts]
+    if len(set(names)) != len(names):
+        fail("뻗은 길 이름이 중복됩니다: " + ", ".join(names))
+
+    corners = [stub["corner"] for stub in layouts]
+    if len(set(corners)) != len(corners):
+        fail("같은 꺾임에 뻗은 길이 두 개 붙었습니다")
+
+    chevron_quads = [as_ccw(q) for q in chevrons(segments)]
+    steps = []
+    reaches = []
+
+    for stub in layouts:
+        label = stub["blocker_name"]
+
+        if not 15.0 <= stub["length"] <= 20.0:
+            fail(f"{label} 길이가 {stub['length']}m입니다(15~20m)")
+        if not 4.0 <= stub["blocker_distance"] <= 5.0:
+            fail(f"{label} 차단 앵커가 입구에서 {stub['blocker_distance']}m입니다(4~5m)")
+        if stub["blocker_distance"] + 0.6 >= stub["length"]:
+            fail(f"{label} 차단 앵커가 끝 막음 벽에 붙었습니다")
+
+        # 1) 바닥 단차 — 입구 선의 본선 바닥 높이와 가지 바닥 높이가 같아야 한다.
+        trunk_a = trunk_floor_height(segments, stub["leg"], stub["side"], stub["mouth"])
+        trunk_b = trunk_floor_height(segments, stub["leg"], stub["side"], stub["mouth_end"])
+        step_a = abs(trunk_a - stub["height_a"])
+        step_b = abs(trunk_b - stub["height_b"])
+        steps.append(max(step_a, step_b))
+        if max(step_a, step_b) > 0.02:
+            fail(f"{label} 입구 바닥 단차가 {max(step_a, step_b) * 100:.0f}cm입니다")
+
+        # 2) 다른 본선 구간과 겹치지 않는지 (자기 구간과는 벽면에서 맞닿는 것)
+        rect = stub_rect(stub)
+        shrunk = dict(rect, half_length=rect["half_length"] - 0.05, half_width=rect["half_width"] - 0.05)
+        for j, other in enumerate(segments):
+            if j == stub["leg"]:
+                continue
+            if obb_overlap(shrunk, leg_rect(other)):
+                fail(f"{label}가 구간 {j + 1}({other.get('name', '')})와 겹칩니다")
+
+        # 3) 차단 앵커는 가지 안쪽·중앙에 있어야 한다.
+        a = stub["quad"][0]
+        rel = (stub["blocker"][0] - a[0], stub["blocker"][1] - a[1])
+        along_out = rel[0] * stub["outward"][0] + rel[1] * stub["outward"][1]
+        lateral = (rel[0] * segments[stub["leg"]]["forward"][0]
+                   + rel[1] * segments[stub["leg"]]["forward"][1])
+        if abs(along_out - stub["blocker_distance"]) > 0.05:
+            fail(f"{label} 앵커가 입구에서 {along_out:.2f}m입니다(설정 {stub['blocker_distance']}m)")
+        if abs(lateral - stub["width"] * 0.5) > stub["width"] * 0.5 - 0.5:
+            fail(f"{label} 앵커가 가지 옆벽에 붙었습니다(입구 가운데에서 {lateral - stub['width'] * 0.5:.2f}m)")
+
+        # 4) 입구가 본선 보행로에 열려 있는지 — 입구 선 바로 안쪽이 구간 바닥 위인지 본다.
+        quad = chevron_quads[stub["leg"]]
+        inside = 0
+        samples = 11
+        for k in range(samples):
+            d = stub["mouth"] + stub["width"] * k / (samples - 1)
+            p = side_point(segments[stub["leg"]], d, stub["side"] * (stub["width"] * 0.5 - 0.3))
+            if quad_inset(quad, p) >= -0.02:
+                inside += 1
+        reaches.append((inside / samples, label))
+
+    # 5) 뻗은 길끼리·이웃하지 않은 구간과 겹치거나 붙지 않는지
+    for i in range(len(layouts)):
+        for j in range(i + 1, len(layouts)):
+            a, b = stub_rect(layouts[i]), stub_rect(layouts[j])
+            shrink_a = dict(a, half_length=a["half_length"] - 0.05, half_width=a["half_width"] - 0.05)
+            shrink_b = dict(b, half_length=b["half_length"] - 0.05, half_width=b["half_width"] - 0.05)
+            if obb_overlap(shrink_a, shrink_b):
+                fail(f"뻗은 길 {layout_names(layouts[i])}/{layout_names(layouts[j])}가 서로 겹칩니다")
+            gap = quad_gap(layouts[i]["quad"], layouts[j]["quad"])
+            if gap < 6.0:
+                fail(f"뻗은 길 {layout_names(layouts[i])}/{layout_names(layouts[j])}가 {gap:.1f}m밖에 안 떨어졌습니다")
+
+    gaps = []
+    for stub in layouts:
+        own, incoming = stub["leg"], stub["corner"]
+        best, who = 1e9, None
+        for j, other in enumerate(chevron_quads):
+            if j in (own, incoming):
+                continue
+            gap = quad_gap(stub["quad"], other)
+            if gap < best:
+                best, who = gap, j + 1
+        if best < 6.0:
+            fail(f"{stub['blocker_name']}가 구간 {who}와 {best:.1f}m밖에 안 떨어졌습니다")
+        gaps.append((best, stub["name"], who))
+
+    # 6) 벽 개구부 — 그 구간·그 쪽 벽은 정확히 입구 끝에서 다시 시작해야 한다.
+    intervals = {}
+    for stub in layouts:
+        key = (stub["leg"], stub["side"])
+        if key in intervals:
+            fail(f"구간 {stub['leg'] + 1}의 {'좌' if stub['side'] < 0 else '우'}쪽에 뻗은 길이 두 개입니다")
+        intervals[key] = (stub["mouth"], stub["mouth_end"])
+
+    runs = wall_runs(segments, thickness, openings={k: [v] for k, v in intervals.items()})
+    for (leg, side), (mouth, mouth_end) in intervals.items():
+        walls = [run for run in runs if run["owner"] == leg and run["kind"] == "side" and run["side"] == side]
+        if len(walls) < 2:
+            fail(f"구간 {leg + 1} {'좌' if side < 0 else '우'}쪽 벽이 뻗은 길 입구 앞뒤로 나뉘지 않았습니다")
+            continue
+        piece, rest = walls[0], walls[-1]
+        if abs(piece["d1"] - mouth) > 1e-6:
+            fail(f"구간 {leg + 1} 모퉁이 기둥이 입구 시작({mouth:.2f}m)이 아니라 {piece['d1']:.2f}m에서 끝납니다")
+        if abs(rest["d0"] - mouth_end) > 1e-6:
+            fail(f"구간 {leg + 1} 벽이 입구 끝({mouth_end:.2f}m)이 아니라 {rest['d0']:.2f}m에서 시작합니다")
+
+    # 7) 차단면 높이가 골목 벽과 같은지 (앵커를 3.8m짜리 한 면으로 막는 규칙)
+    rect = re.search(r"StubBlockerHeight\s*=\s*([^;]+);", src)
+    if not rect:
+        fail("StubBlockerHeight 상수가 없습니다")
+    elif rect.group(1).strip() != "WallHeight":
+        fail(f"StubBlockerHeight가 WallHeight가 아니라 {rect.group(1).strip()}입니다")
+    if "BoxCollider block = anchor.AddComponent<BoxCollider>();" not in src:
+        fail("차단 앵커에 BoxCollider를 달지 않았습니다")
+    if "StubBlocker_{" not in src:
+        fail("차단 앵커 이름이 StubBlocker_{번호}_{이름} 형식이 아닙니다")
+
+    worst = max(steps) if steps else 0.0
+    lowest = min(reaches, key=lambda r: r[0]) if reaches else (1.0, "")
+    notes.append(f"뻗은 길 {len(layouts)}곳: 길이 {min(s['length'] for s in layouts):.1f}~{max(s['length'] for s in layouts):.1f}m, "
+                 f"입구 폭 {min(s['width'] for s in layouts):.1f}~{max(s['width'] for s in layouts):.1f}m, "
+                 f"바닥 단차 최대 {worst * 100:.1f}cm")
+    notes.append(f"뻗은 길 입구가 본선 바닥에 닿는 비율 최소 {lowest[0] * 100:.0f}%({lowest[1]}), "
+                 f"차단 앵커는 모두 입구 4.5m 안쪽·중앙, 높이 {wall_height}m")
+    if gaps:
+        closest = min(gaps)
+        notes.append(f"뻗은 길과 이웃하지 않은 구간 거리 최소 {closest[0]:.1f}m({closest[1]} ↔ 구간 {closest[2]}), 가지끼리 겹침 0")
+
+
+def quad_gap(a, b):
+    """두 사변형 사이의 큰 간격(m). 꼭짓점·변이 서로 떨어진 최소 거리."""
+    best = 1e9
+    for i in range(4):
+        for j in range(4):
+            p1, p2 = a[i], a[(i + 1) % 4]
+            q1, q2 = b[j], b[(j + 1) % 4]
+            for p in (p1, p2):
+                best = min(best, point_segment_distance(p, q1, q2))
+            for q in (q1, q2):
+                best = min(best, point_segment_distance(q, p1, p2))
+    return best
+
+
+def layout_names(stub):
+    return stub["blocker_name"]
+
+
+def leg_rect(seg):
+    return {
+        "center": ((seg["start"][0] + seg["end"][0]) * 0.5, (seg["start"][2] + seg["end"][2]) * 0.5),
+        "forward": seg["forward"],
+        "right": right_normal(seg),
+        "half_length": seg["length"] * 0.5,
+        "half_width": seg["width"] * 0.5,
+    }
+
+
+def stub_rect(stub):
+    a, _, c, _ = stub["quad"]
+    return {
+        "center": ((a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5),
+        "forward": stub["outward"],
+        "right": (-stub["outward"][1], stub["outward"][0]),
+        "half_length": stub["length"] * 0.5,
+        "half_width": stub["width"] * 0.5,
+    }
+
+
+def trunk_floor_height(segments, index, side, distance):
+    """구간 바닥 모서리 높이를 마이터 규칙대로 잡고 그 변을 따라 보간한다."""
+    seg = segments[index]
+    sl, sr, el, er = leg_corners(segments, index)
+    d_start = sl if side < 0 else sr
+    d_end = el if side < 0 else er
+    h_start = height_at(seg, d_start)
+    h_end = height_at(seg, d_end)
+
+    if index > 0:
+        m = miter(segments, index - 1, index, side)
+        if m:
+            h_start = (height_at(seg, d_start) + height_at(segments[index - 1], m[0])) * 0.5
+    if index < len(segments) - 1:
+        m = miter(segments, index, index + 1, side)
+        if m:
+            h_end = (height_at(seg, d_end) + height_at(segments[index + 1], m[1])) * 0.5
+
+    if abs(d_end - d_start) < 1e-6:
+        return h_start
+    t = (distance - d_start) / (d_end - d_start)
+    return h_start + (h_end - h_start) * t
+
+
 def check_csharp_syntax():
     try:
         import glob
@@ -642,13 +976,23 @@ def main():
     height_match = [fnum(v) for v in re.findall(r"WallHeight\s*=\s*([\d.f]+)", src)]
     if len(height_match) != 1:
         fail("WallHeight 상수가 하나가 아닙니다 — 구간마다 다른 벽 높이가 남아 있습니다")
+    wall_height = height_match[0] if height_match else 3.8
 
     check_trace(segments)
     check_turns(segments)
     check_clearance(segments)
     check_elevation(segments)
     check_floor_seams(segments)
-    check_walls(segments, thickness)
+
+    specs = parse_stubs(src)
+    pier_match = re.search(r"StubCornerPier\s*=\s*([\d.f]+)", src)
+    pier = fnum(pier_match.group(1)) if pier_match else 0.6
+    if not pier_match:
+        fail("StubCornerPier 상수가 없습니다")
+    layouts = stub_layouts(segments, specs, pier)
+
+    check_walls(segments, thickness, layouts)
+    check_stubs(segments, layouts, thickness, src, wall_height)
     check_checkpoints(segments, src)
     check_doors(segments, src)
     check_prop_placement(segments, src)
@@ -669,6 +1013,14 @@ def main():
         acc += seg["length"]
     print(f"  총 연장 {total:.1f}m\n")
 
+    print("── 뻗은 길(Stub) ──")
+    for stub in layouts:
+        print(f"  S{stub['index'] + 1}  {stub['blocker_name']:36s} 구간 {stub['leg'] + 1:2d} "
+              f"{'좌' if stub['side'] < 0 else '우'}쪽 {stub['mouth']:6.1f}m부터  "
+              f"폭 {stub['width']:4.1f}m · 길이 {stub['length']:4.1f}m · 차단 {stub['blocker_distance']:.1f}m · "
+              f"바닥 y {stub['height_a']:5.1f}→{stub['height_b']:5.1f}m")
+    print()
+
     for note in notes:
         print(f"  ✓ {note}")
     print()
@@ -678,7 +1030,7 @@ def main():
             print(f"  ✗ {f}")
         return 1
 
-    print("정적 검증 통과: 궤적·구간 연결·꺾임·겹침·고도·벽 닫힘·체크포인트·현관문 0건 문제")
+    print("정적 검증 통과: 궤적·구간 연결·꺾임·겹침·고도·벽 닫힘·뻗은 길·체크포인트·현관문 0건 문제")
     return 0
 
 

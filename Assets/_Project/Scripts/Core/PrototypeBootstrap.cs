@@ -19,6 +19,9 @@ namespace Velo.StumbleHome.Core
     /// (Origin + Forward * 거리 + Right * 옆)로 배치되므로 45도 대각선 구간에서도 진행 축을 벗어나지 않는다.
     /// 벽은 전 구간 같은 높이의 단색 블록이고, 꺾임마다 두 벽을 마이터로 정확히 맞물려
     /// 겹친 벽이나 튀어나온 기둥 없이 한 줄로 이어진다.
+    /// 주요 교차로 꺾임 바깥쪽에는 15~19m짜리 '뻗은 길'(Stub) 9개를 붙인다. 입구는 뚫려 있어
+    /// 시야가 이어지고, 안쪽 4.5m에 StubBlocker 앵커를 두어 공사 펜스·트럭·포차 같은 차단
+    /// 오브젝트나 취중 환각 연출을 벽을 뜯지 않고 갈아끼울 수 있게 한다.
     /// 씬에 이미 DrunkPlayerController가 있으면 아무것도 만들지 않는다.
     /// 실제 씬·프리팹 작업이 시작되면 이 컴포넌트를 지우면 된다(Phase 2, 실제 씬/프리팹 전환 시).
     /// </summary>
@@ -45,6 +48,13 @@ namespace Velo.StumbleHome.Core
         private const float DoorWidth = 2.15f;
         private const float DoorHeight = 2.24f;
 
+        // 교차로 '뻗은 길'(Stub) — 꺾임 바깥쪽으로 갈라지는 막다른 가지
+        private const float StubBlockerHeight = WallHeight;
+        private const float StubBarrierHeight = 1.05f;
+        private const float StubBarrierDepth = 0.36f;
+        private const float StubBlockerInset = 0.3f;      // 차단면을 가지 벽에서 살짝 떼는 여유
+        private const float StubCornerPier = 0.6f;        // 교차로 모퉁이에서 입구가 시작하는 거리
+
         private static readonly float[] CheckpointDistances = { 20f, 75f, 160f, 300f, 430f, 570f, 700f };
         private static readonly float[] VillaDoorDistances = { 6f, 13f, 20f, 27f };
         private static readonly int[] VillaDoorSides = { -1, 1, -1, 1 };
@@ -56,6 +66,43 @@ namespace Velo.StumbleHome.Core
         private static readonly Color DoorLockColor = new Color(0.38f, 0.39f, 0.42f);
         private static readonly Color DoorPlateColor = new Color(0.86f, 0.86f, 0.82f);
         private static readonly Color DoorStepColor = new Color(0.29f, 0.30f, 0.33f);
+        private static readonly Color StubBarrierColor = new Color(0.95f, 0.76f, 0.16f);
+        private static readonly Color StubBarrierBandColor = new Color(0.13f, 0.13f, 0.15f);
+
+        /// <summary>
+        /// 교차로 가지 하나. Corner는 _l{Corner+1} → _l{Corner+2} 꺾임이고,
+        /// 그 꺾임 바깥쪽에 Length만큼 뻗는 막다른 길을 붙인다.
+        /// BlockerDistance는 입구 안쪽에서 차단 앵커까지의 거리다.
+        /// </summary>
+        private struct StubSpec
+        {
+            public string Name;
+            public int Corner;
+            public float Length;
+            public float BlockerDistance;
+
+            public StubSpec(string name, int corner, float length, float blockerDistance)
+            {
+                Name = name;
+                Corner = corner;
+                Length = length;
+                BlockerDistance = blockerDistance;
+            }
+        }
+
+        // 카카오맵에서 길이 갈라지는 주요 꺾임 9곳 (강남역 먹자골목 → 역삼동 빌라촌 순서)
+        private static readonly StubSpec[] StubRoads =
+        {
+            new StubSpec("Momstouch", 0, 17f, 4.5f),           // 맘스터치 사거리 — 북쪽
+            new StubSpec("VivienAndStanley", 1, 16f, 4.5f),    // 비비안앤스탠리 앞 — 남동쪽
+            new StubSpec("LabriqueSeoul", 2, 18f, 4.5f),       // 라브리크서울 사거리 — 북서쪽
+            new StubSpec("Bongeunsa6Gil", 4, 17.5f, 4.5f),     // 봉은사로6길 진입 — 남남동쪽
+            new StubSpec("BobosHill", 7, 16f, 4.5f),           // 보보스힐 큰 사거리 — 북동쪽
+            new StubSpec("TheCafe", 8, 16.5f, 4.5f),           // 더까페 앞 사거리 — 남쪽
+            new StubSpec("LarivVillion", 9, 17f, 4.5f),        // 라리브빌리온 앞 — 동북동쪽
+            new StubSpec("Wonz", 10, 16f, 4.5f),               // 원츠 사거리 — 남쪽
+            new StubSpec("VillaT", 12, 15f, 4.5f)              // 빌라촌 T자 골목 — 남쪽
+        };
 
         private static bool s_built;
         private bool _built;
@@ -69,6 +116,7 @@ namespace Velo.StumbleHome.Core
 
         private CoursePath _path;
         private readonly List<CourseSegment> _corridorList = new List<CourseSegment>();
+        private readonly List<StubLayout> _stubLayouts = new List<StubLayout>();
         private CourseSegment[] _legs = new CourseSegment[0];
         private int _groundIndex;
         private int _wallIndex;
@@ -94,6 +142,21 @@ namespace Velo.StumbleHome.Core
             }
 
             public float Yaw => Mathf.Atan2(Direction.x, Direction.z) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>계산이 끝난 뻗은 길 하나. 벽 개구부·바닥·차단 앵커가 모두 이 값을 쓴다.</summary>
+        private struct StubLayout
+        {
+            public StubSpec Spec;
+            public int Leg;                 // 가지가 붙는 구간(0부터)
+            public int Side;                // +1 오른쪽, -1 왼쪽 (꺾임 바깥쪽)
+            public float MouthStart;        // 그 구간 진행 거리에서 입구가 시작하는 곳
+            public float Width;             // 입구 폭 = 구간 폭
+            public float Length;            // 입구 벽 안쪽 면에서 끝 벽까지
+            public Vector3 Outward;         // 가지가 뻗는 수평 단위 벡터
+            public string BlockerName;
+
+            public float MouthEnd => MouthStart + Width;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -145,7 +208,7 @@ namespace Velo.StumbleHome.Core
                 CreateHud(player);
             });
 
-            Debug.Log($"[STUMBLE HOME] 7분(420초) 817m 밤골목 블록아웃 준비 완료. 구간 {_path.Count}개, 벽면 {_wallIndex}개, 코너 바닥 {_slabIndex}개, 현관문 {VillaDoorCount}개(진짜 1), 실시간 라이트 {CountRealtimeLights()}개. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
+            Debug.Log($"[STUMBLE HOME] 7분(420초) 817m 밤골목 블록아웃 준비 완료. 구간 {_path.Count}개, 벽면 {_wallIndex}개, 코너 바닥 {_slabIndex}개, 뻗은 길 {_stubLayouts.Count}개, 현관문 {VillaDoorCount}개(진짜 1), 실시간 라이트 {CountRealtimeLights()}개. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
         }
 
         /// <summary>달빛(디렉셔널)을 빼고 실제로 켜진 조명 수를 센다. 조명 예산 확인용.</summary>
@@ -278,7 +341,9 @@ namespace Velo.StumbleHome.Core
 
             CreateGround();
             BuildCornerSlabs();
+            BuildStubLayouts();
             BuildAlleyWalls();
+            BuildStubRoads();
             BuildHomeEntrance();
 
             _gates = CreateCheckpoints();
@@ -415,8 +480,6 @@ namespace Velo.StumbleHome.Core
             for (int i = 0; i < _legs.Length; i++)
             {
                 CourseSegment segment = _legs[i];
-                float halfWidth = segment.Width * 0.5f;
-                float slope = segment.Length > 0.01f ? segment.Rise / segment.Length : 0f;
 
                 LegCorners(i, out float startLeft, out float startRight, out float endLeft, out float endRight);
 
@@ -425,25 +488,45 @@ namespace Velo.StumbleHome.Core
                     float d0 = side < 0 ? startLeft : startRight;
                     float d1 = side < 0 ? endLeft : endRight;
 
-                    // 바깥으로 벌어지는 꺾임은 벽을 조금 겹쳐 세워 실틈을 막는다.
-                    if (i > 0 && d0 < 0f) d0 -= WallThickness * 0.5f;
                     if (i < _legs.Length - 1 && d1 > segment.Length) d1 += WallThickness * 0.5f;
 
-                    WallLine line = new WallLine
+                    if (TryGetStubOpening(i, side, out float mouthStart, out float mouthEnd))
                     {
-                        Origin = segment.SidePoint(0f, side * halfWidth),
-                        Direction = segment.Forward,
-                        Normal = segment.Right * side,
-                        Rise = slope,
-                        D0 = d0,
-                        D1 = d1
-                    };
-
-                    BuildWallRun(line);
+                        // 꺾임 모퉁이 기둥은 그대로 두고, 입구 구간만 비운 뒤 뒤쪽 벽을 이어 세운다.
+                        // 두 벽 끝이 모퉁이 기둥·입구 벽과 두께만큼 겹쳐 벽 사이에 실틈이 생기지 않는다.
+                        if (i > 0 && d0 < 0f) d0 -= WallThickness * 0.5f;
+                        BuildSideWall(i, side, d0, mouthStart);
+                        BuildSideWall(i, side, mouthEnd, d1);
+                    }
+                    else
+                    {
+                        // 바깥으로 벌어지는 꺾임은 벽을 조금 겹쳐 세워 실틈을 막는다.
+                        if (i > 0 && d0 < 0f) d0 -= WallThickness * 0.5f;
+                        BuildSideWall(i, side, d0, d1);
+                    }
                 }
             }
 
             BuildCourseCaps();
+        }
+
+        /// <summary>구간 한 쪽 벽을 진행 거리 [d0, d1] 구간에 세운다.</summary>
+        private void BuildSideWall(int index, int side, float d0, float d1)
+        {
+            if (d1 - d0 < 0.05f) return;
+
+            CourseSegment segment = _legs[index];
+            float slope = segment.Length > 0.01f ? segment.Rise / segment.Length : 0f;
+
+            BuildWallRun(new WallLine
+            {
+                Origin = segment.SidePoint(0f, side * segment.Width * 0.5f),
+                Direction = segment.Forward,
+                Normal = segment.Right * side,
+                Rise = slope,
+                D0 = d0,
+                D1 = d1
+            });
         }
 
         /// <summary>코스 시작·끝 단면. 폭보다 두께만큼 넓게 세워 모퉁이 실틈까지 덮는다.</summary>
@@ -628,6 +711,258 @@ namespace Velo.StumbleHome.Core
 
             points.Add(point);
             widths.Add(width);
+        }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // 교차로 '뻗은 길'(Stub) — 꺾임 바깥쪽으로 갈라지는 막다른 가지
+        // ─────────────────────────────────────────────────────────────────────
+
+        /// <summary>StubRoads 표를 실제 좌표로 바꿔 둔다. 벽 개구부·바닥·차단 앵커가 모두 이 값을 쓴다.</summary>
+        private void BuildStubLayouts()
+        {
+            _stubLayouts.Clear();
+
+            for (int i = 0; i < StubRoads.Length; i++)
+            {
+                StubSpec spec = StubRoads[i];
+                if (spec.Corner < 0 || spec.Corner >= _legs.Length - 1) continue;
+
+                CourseSegment incoming = _legs[spec.Corner];
+                CourseSegment outgoing = _legs[spec.Corner + 1];
+                float turn = incoming.Forward.x * outgoing.Forward.z - incoming.Forward.z * outgoing.Forward.x;
+                int side = turn > 0f ? 1 : -1;      // 왼쪽으로 꺾으면 오른쪽, 오른쪽으로 꺾으면 왼쪽이 바깥쪽
+
+                LegCorners(spec.Corner + 1, out float startLeft, out float startRight, out float endLeft, out float endRight);
+                float miter = side < 0 ? startLeft : startRight;
+                float mouthStart = miter + StubCornerPier;
+
+                _stubLayouts.Add(new StubLayout
+                {
+                    Spec = spec,
+                    Leg = spec.Corner + 1,
+                    Side = side,
+                    MouthStart = mouthStart,
+                    Width = outgoing.Width,
+                    Length = spec.Length,
+                    Outward = outgoing.Right * side,
+                    BlockerName = $"StubBlocker_{i + 1:00}_{spec.Name}"
+                });
+            }
+        }
+
+        /// <summary>이 구간·이 쪽에 뻗은 길 입구가 있으면 그 구간(진행 거리)을 돌려준다.</summary>
+        private bool TryGetStubOpening(int leg, int side, out float mouthStart, out float mouthEnd)
+        {
+            for (int i = 0; i < _stubLayouts.Count; i++)
+            {
+                StubLayout stub = _stubLayouts[i];
+                if (stub.Leg != leg || stub.Side != side) continue;
+
+                mouthStart = stub.MouthStart;
+                mouthEnd = stub.MouthEnd;
+                return true;
+            }
+
+            mouthStart = 0f;
+            mouthEnd = 0f;
+            return false;
+        }
+
+        private void BuildStubRoads()
+        {
+            if (_stubLayouts.Count == 0) return;
+
+            GameObject root = new GameObject("StubRoads");
+            root.transform.SetParent(_world, false);
+
+            for (int i = 0; i < _stubLayouts.Count; i++)
+            {
+                StubLayout stub = _stubLayouts[i];
+                BuildStubFloor(i, stub, root.transform);
+                BuildStubWalls(stub, root.transform);
+                BuildStubBlocker(stub, root.transform);
+            }
+        }
+
+        /// <summary>
+        /// 가지 바닥. 본선 바닥과 같은 높이·두께로 이어 붙이고, 입구 선을 그대로 쓴다.
+        /// 가지 길이 방향으로는 평평하고(입구 폭 방향으로만 본선 경사를 따라간다) 단차가 없다.
+        /// </summary>
+        private void BuildStubFloor(int index, StubLayout stub, Transform parent)
+        {
+            CourseSegment outgoing = _legs[stub.Leg];
+            float half = stub.Width * 0.5f;
+
+            Vector3 a = HeldPoint(outgoing, stub.MouthStart, stub.Side * half);
+            Vector3 b = HeldPoint(outgoing, stub.MouthEnd, stub.Side * half);
+            a.y = FloorEdgeHeight(stub.Leg, stub.Side, stub.MouthStart);
+            b.y = FloorEdgeHeight(stub.Leg, stub.Side, stub.MouthEnd);
+
+            Vector3 c = b + stub.Outward * stub.Length;
+            Vector3 d = a + stub.Outward * stub.Length;
+            c.y = b.y;
+            d.y = a.y;
+
+            BuildFloorPrism($"StubFloor_{index + 1:00}_{stub.Spec.Name}", parent, a, b, c, d);
+        }
+
+        /// <summary>
+        /// 구간 바닥 그 쪽 변의 높이. 바닥 판은 두 모서리를 잇는 직선면이므로,
+        /// 입구 선이 본선 바닥과 단차 없이 만나도록 같은 규칙(마이터 평균 → 직선 보간)을 쓴다.
+        /// </summary>
+        private float FloorEdgeHeight(int index, int side, float distance)
+        {
+            LegCorners(index, out float startLeft, out float startRight, out float endLeft, out float endRight);
+            float dStart = side < 0 ? startLeft : startRight;
+            float dEnd = side < 0 ? endLeft : endRight;
+            float hStart = CornerHeight(index, side, false, dStart);
+            float hEnd = CornerHeight(index, side, true, dEnd);
+
+            if (Mathf.Abs(dEnd - dStart) < 1e-4f) return hStart;
+            return Mathf.Lerp(hStart, hEnd, (distance - dStart) / (dEnd - dStart));
+        }
+
+        private static void BuildFloorPrism(string name, Transform parent, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
+            Vector3 drop = Vector3.down * FloorThickness;
+            Vector3 ad = a + drop;
+            Vector3 bd = b + drop;
+            Vector3 cd = c + drop;
+            Vector3 dd = d + drop;
+
+            List<Vector3> vertices = new List<Vector3>(24);
+            List<int> triangles = new List<int>(30);
+
+            AddQuad(vertices, triangles, a, d, c, b);       // 윗면
+            AddQuad(vertices, triangles, ad, bd, cd, dd);   // 아랫면
+            AddQuad(vertices, triangles, a, b, bd, ad);     // 입구 단면
+            AddQuad(vertices, triangles, c, d, dd, cd);     // 끝 단면
+            AddQuad(vertices, triangles, b, c, cd, bd);     // 오른쪽 변
+            AddQuad(vertices, triangles, d, a, ad, dd);     // 왼쪽 변
+
+            Mesh mesh = new Mesh { name = name };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            SpawnMesh(name, parent, mesh, FloorColor);
+        }
+
+        /// <summary>
+        /// 가지의 양옆 벽과 끝 막음 벽. 본선과 같은 3.8m 높이의 단일 벽이고,
+        /// 입구 쪽은 비워 두어 교차로에서 안이 그대로 보인다.
+        /// </summary>
+        private void BuildStubWalls(StubLayout stub, Transform parent)
+        {
+            CourseSegment outgoing = _legs[stub.Leg];
+            float half = stub.Width * 0.5f;
+
+            Vector3 a = HeldPoint(outgoing, stub.MouthStart, stub.Side * half);
+            Vector3 b = HeldPoint(outgoing, stub.MouthEnd, stub.Side * half);
+            a.y = FloorEdgeHeight(stub.Leg, stub.Side, stub.MouthStart);
+            b.y = FloorEdgeHeight(stub.Leg, stub.Side, stub.MouthEnd);
+            float rise = stub.Width > 0.01f ? (b.y - a.y) / stub.Width : 0f;
+
+            // 입구 쪽 벽 — 교차로 모퉁이 벽에서 이어진다. 끝에서는 막음 벽과 두께만큼 겹쳐 실틈을 막는다.
+            BuildWallRun(new WallLine
+            {
+                Origin = a,
+                Direction = stub.Outward,
+                Normal = -outgoing.Forward,
+                Rise = 0f,
+                D0 = 0f,
+                D1 = stub.Length + WallThickness
+            });
+
+            // 안쪽 벽
+            BuildWallRun(new WallLine
+            {
+                Origin = b,
+                Direction = stub.Outward,
+                Normal = outgoing.Forward,
+                Rise = 0f,
+                D0 = 0f,
+                D1 = stub.Length + WallThickness
+            });
+
+            // 끝 막음 벽
+            BuildWallRun(new WallLine
+            {
+                Origin = a + stub.Outward * stub.Length,
+                Direction = outgoing.Forward,
+                Normal = stub.Outward,
+                Rise = rise,
+                D0 = -WallSeam,
+                D1 = stub.Width + WallSeam
+            });
+        }
+
+        /// <summary>
+        /// 입구 안쪽 4~5m에 두는 교체용 차단 앵커. 빈 오브젝트(StubBlocker_...)에
+        /// 높이 3.8m BoxCollider를 달아 플레이어가 빠져나가지 못하게 하고,
+        /// 보이는 것은 낮은 임시 바리케이드 블록 하나뿐이다.
+        /// 나중에 공사 펜스·트럭·포차·환각 연출은 이 앵커의 자식만 갈아끼우면 된다.
+        /// </summary>
+        private void BuildStubBlocker(StubLayout stub, Transform parent)
+        {
+            CourseSegment outgoing = _legs[stub.Leg];
+            float half = stub.Width * 0.5f;
+
+            Vector3 mouth = HeldPoint(outgoing, stub.MouthStart, stub.Side * half);
+            mouth.y = FloorEdgeHeight(stub.Leg, stub.Side, stub.MouthStart + stub.Width * 0.5f);
+            Vector3 center = mouth + outgoing.Forward * (stub.Width * 0.5f) + stub.Outward * stub.Spec.BlockerDistance;
+
+            GameObject anchor = new GameObject(stub.BlockerName);
+            anchor.transform.SetParent(parent, false);
+            anchor.transform.position = center;
+            anchor.transform.rotation = Quaternion.Euler(0f, Mathf.Atan2(stub.Outward.x, stub.Outward.z) * Mathf.Rad2Deg, 0f);
+
+            BoxCollider block = anchor.AddComponent<BoxCollider>();
+            block.size = new Vector3(stub.Width - StubBlockerInset * 2f, StubBlockerHeight, StubBarrierDepth);
+            block.center = new Vector3(0f, StubBlockerHeight * 0.5f, 0f);
+
+            SpawnBlockerChild("Barrier", anchor.transform,
+                new Vector3(0f, 0.06f + StubBarrierHeight * 0.5f, 0f),
+                new Vector3(stub.Width - 0.9f, StubBarrierHeight, StubBarrierDepth), StubBarrierColor);
+
+            SpawnBlockerChild("BarrierBand", anchor.transform,
+                new Vector3(0f, 0.06f + StubBarrierHeight * 0.62f, 0f),
+                new Vector3(stub.Width - 0.9f, 0.18f, StubBarrierDepth + 0.06f), StubBarrierBandColor);
+        }
+
+        private static GameObject SpawnBlockerChild(string name, Transform parent, Vector3 localPosition, Vector3 scale, Color color)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = scale;
+
+            Renderer renderer = go.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                string hex = ColorUtility.ToHtmlStringRGB(color);
+                renderer.sharedMaterial = PrototypeMaterials.Get($"world_{hex}", color);
+            }
+
+            Collider collider = go.GetComponent<Collider>();
+            if (collider != null)
+            {
+                collider.enabled = false;
+                UnityEngine.Object.Destroy(collider);
+            }
+
+            return go;
+        }
+
+        /// <summary>구간 진행 거리가 0 밖으로 나가도(마이터 점) 그 자리를 그대로 쓰는 지면 좌표.</summary>
+        private static Vector3 HeldPoint(CourseSegment segment, float distance, float lateral)
+        {
+            Vector3 point = segment.Origin + segment.Forward * distance + segment.Right * lateral;
+            point.y = segment.HeightAt(distance);
+            return point;
         }
 
         // ─────────────────────────────────────────────────────────────────────
