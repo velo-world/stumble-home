@@ -220,6 +220,22 @@ namespace Velo.StumbleHome.Core
             }
         }
 
+        /// <summary>R 마지막 체크포인트로 복귀.</summary>
+        public static bool ResetToCheckpointPressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                Keyboard keyboard = Keyboard.current;
+                return keyboard != null && keyboard.rKey.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKeyDown(KeyCode.R);
+#else
+                return false;
+#endif
+            }
+        }
+
         /// <summary>Esc 커서 잠금 해제용.</summary>
         public static bool CancelPressed
         {

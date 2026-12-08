@@ -114,6 +114,9 @@ namespace Velo.StumbleHome.Player
         public MotionState CurrentState => _state;
         public bool IsFalling => _state == MotionState.Falling;
         public bool IsRoundOver => _state == MotionState.RoundOver;
+        public bool IsTased => _taserRemaining > 0f;
+        public bool RoundSucceeded { get; private set; }
+        public Vector3 RespawnPoint => _spawnPoint;
         public DrunkMeter Meter => drunkMeter;
         public GameTimer Timer => gameTimer;
         public Transform CameraFocusTarget => visual != null && (visual.IsActiveRagdollMode || visual.IsRagdollActive) && visual.RagdollPivot != null ? visual.RagdollPivot : transform;
@@ -180,6 +183,7 @@ namespace Velo.StumbleHome.Player
         private float _pendingSelfFall;
         private string _pendingSelfFallReason = "Punch recoil - went spinning";
         private float _stunRemaining;
+        private float _taserRemaining;
         private Transform _grabAnchor;
         private Vector3 _spawnPoint;
         private bool _spawnCaptured;
@@ -255,6 +259,7 @@ namespace Velo.StumbleHome.Player
 
             if (StumbleInput.DrinkPressed && drunkMeter != null) drunkMeter.Drink();
             if (StumbleInput.SoberPillPressed && drunkMeter != null) drunkMeter.ConsumeSoberPill();
+            if (StumbleInput.ResetToCheckpointPressed) ResetToCheckpoint();
 
             switch (_state)
             {
@@ -536,9 +541,24 @@ namespace Velo.StumbleHome.Player
         private void TickStunned(float dt)
         {
             _stunRemaining -= dt;
+
+            if (_taserRemaining > 0f)
+            {
+                _taserRemaining -= dt;
+
+                // 감전 경련: 몸이 바닥에서 튀어오르며 팔다리가 떨린다.
+                if (visual != null && visual.IsActiveRagdollMode && UnityEngine.Random.value < 0.4f)
+                {
+                    visual.AddPelvisTorque(new Vector3(
+                        UnityEngine.Random.Range(-3.4f, 3.4f),
+                        UnityEngine.Random.Range(-1.6f, 1.6f),
+                        UnityEngine.Random.Range(-3.4f, 3.4f)));
+                }
+            }
+
             if (visual != null && visual.IsActiveRagdollMode)
             {
-                visual.SetActiveControl(Vector3.zero, BodyForward, 0.25f, 6f);
+                visual.SetActiveControl(Vector3.zero, BodyForward, _taserRemaining > 0f ? 0f : 0.25f, 6f);
             }
             else
             {
@@ -548,8 +568,9 @@ namespace Velo.StumbleHome.Player
 
             if (_stunRemaining <= 0f)
             {
-                _state = MotionState.Walking;
-                _stateTimer = 0f;
+                _stunRemaining = 0f;
+                _taserRemaining = 0f;
+                BeginGetUp();
             }
         }
 
@@ -614,6 +635,102 @@ namespace Velo.StumbleHome.Player
             _state = MotionState.Stunned;
             _stateTimer = 0f;
             _grabAnchor = null;
+        }
+
+        /// <summary>
+        /// 경찰 테이저건 감전. 경련하며 강제로 쓰러지고 duration초 동안 일어나지 못한다.
+        /// </summary>
+        public void ApplyTaserShock(float duration)
+        {
+            if (duration <= 0f || _state == MotionState.RoundOver) return;
+
+            _taserRemaining = Mathf.Max(_taserRemaining, duration);
+            _stunRemaining = Mathf.Max(_stunRemaining, duration);
+            _state = MotionState.Stunned;
+            _stateTimer = 0f;
+            _grabAnchor = null;
+            _pendingSelfFall = 0f;
+            _idleTimer = 0f;
+            _balance = 0f;
+            _lastFallReason = "Tased by police!";
+            _lastFallTime = Time.time;
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.SetActiveControl(Vector3.zero, BodyForward, 0f, 1.5f);
+                visual.AddPelvisImpulse(new Vector3(UnityEngine.Random.Range(-1.4f, 1.4f), 2.6f, UnityEngine.Random.Range(-1.4f, 1.4f)));
+                visual.AddPelvisTorque(new Vector3(UnityEngine.Random.Range(-4f, 4f), UnityEngine.Random.Range(-2f, 2f), UnityEngine.Random.Range(-4f, 4f)));
+            }
+            else
+            {
+                KnockDown("Tased by police!");
+                _state = MotionState.Stunned;
+            }
+
+            if (_audio != null) _audio.PlayTaser();
+            Fell?.Invoke("Tased by police!");
+        }
+
+        /// <summary>차량 충돌·폭발 등 큰 충격. 그대로 날아가 넘어진다.</summary>
+        public void ApplyImpactKnockback(Vector3 impulse, string reason)
+        {
+            if (_state == MotionState.RoundOver) return;
+
+            KnockDown(reason, impulse);
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.AddPelvisImpulse(impulse);
+                visual.AddPelvisTorque(new Vector3(
+                    UnityEngine.Random.Range(-7f, 7f),
+                    UnityEngine.Random.Range(-5f, 5f),
+                    UnityEngine.Random.Range(-7f, 7f)));
+            }
+
+            if (_audio != null) _audio.PlayImpact();
+        }
+
+        /// <summary>지정 지점으로 즉시 이동한다. 체크포인트 복귀·낙하 복구에 쓴다.</summary>
+        public void TeleportTo(Vector3 position)
+        {
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.TeleportRagdoll(position + Vector3.up * 0.6f);
+            }
+            else if (_controller != null)
+            {
+                _controller.enabled = false;
+                transform.position = position + Vector3.up * 0.2f;
+                transform.rotation = Quaternion.identity;
+                _controller.enabled = true;
+            }
+
+            transform.position = position;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+            _state = MotionState.Walking;
+            _stateTimer = 0f;
+            _stunRemaining = 0f;
+            _taserRemaining = 0f;
+            _balance = 0f;
+            _idleTimer = 0f;
+            _grabAnchor = null;
+        }
+
+        /// <summary>체크포인트 통과 시 부활 지점을 옮긴다.</summary>
+        public void SetCheckpoint(Vector3 position)
+        {
+            _spawnPoint = position;
+            _spawnCaptured = true;
+        }
+
+        /// <summary>R 키로 마지막 체크포인트에 다시 선다.</summary>
+        public void ResetToCheckpoint()
+        {
+            if (_state == MotionState.RoundOver) return;
+            TeleportTo(_spawnPoint);
+            _lastFallReason = "Reset to last checkpoint";
+            _lastFallTime = Time.time;
         }
 
         /// <summary>밀치기/차량 충돌 등 외부 힘. Phase 3 훅.</summary>
@@ -804,34 +921,20 @@ namespace Velo.StumbleHome.Player
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
             visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
             visual.IdleUrgency = _state == MotionState.Walking && _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;
-            visual.Stun = _state == MotionState.Stunned;
+            visual.Stun = _state == MotionState.Stunned || _taserRemaining > 0f;
             visual.ThrowUp = drunkMeter != null && drunkMeter.IsVulnerable;
         }
 
         private void RespawnIfOutOfBounds()
         {
             if (BodyPosition.y > -8f) return;
-
-            if (visual != null && visual.IsActiveRagdollMode)
-            {
-                visual.TeleportRagdoll(_spawnPoint + Vector3.up * 0.6f);
-            }
-            else if (_controller != null)
-            {
-                _controller.enabled = false;
-                transform.position = _spawnPoint + Vector3.up * 0.2f;
-                transform.rotation = Quaternion.identity;
-                _controller.enabled = true;
-            }
-            _horizontalVelocity = Vector3.zero;
-            _verticalVelocity = 0f;
-            _state = MotionState.Walking;
-            _balance = 0f;
+            TeleportTo(_spawnPoint);
         }
 
         public void EndRound(bool success, string reason)
         {
             if (_state == MotionState.RoundOver) return;
+            RoundSucceeded = success;
             _state = MotionState.RoundOver;
             _grabAnchor = null;
             _idleTimer = 0f;

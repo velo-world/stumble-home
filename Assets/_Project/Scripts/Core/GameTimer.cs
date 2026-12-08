@@ -116,6 +116,14 @@ namespace Velo.StumbleHome.Core
             State = TimerState.Idle;
         }
 
+        public void SetDuration(float minutes)
+        {
+            durationMinutes = Mathf.Max(0.1f, minutes);
+            Remaining = Duration;
+            _warningFired = false;
+            TimeChanged?.Invoke(Remaining);
+        }
+
         /// <summary>타이머를 처음 상태로 되돌린다.</summary>
         public void ResetTimer(bool startImmediately = false)
         {

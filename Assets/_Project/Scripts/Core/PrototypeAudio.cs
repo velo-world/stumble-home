@@ -15,6 +15,10 @@ namespace Velo.StumbleHome.Core
         private AudioClip _fallClip;
         private AudioClip _punchClip;
         private AudioClip _jumpClip;
+        private AudioClip _taserClip;
+        private AudioClip _impactClip;
+        private AudioClip _alertClip;
+        private AudioClip _checkpointClip;
 
         public static PrototypeAudio EnsureOn(GameObject host)
         {
@@ -34,6 +38,20 @@ namespace Velo.StumbleHome.Core
             _fallClip = BuildVoiceClip("Sfx_Fall_Ah", 0.48f, 260f, 120f, 95f, false);
             _punchClip = BuildVoiceClip("Sfx_Punch_Huk", 0.20f, 180f, 230f, 130f, true);
             _jumpClip = BuildVoiceClip("Sfx_Jump_Hup", 0.16f, 190f, 310f, 270f, false);
+            _taserClip = BuildBuzzClip("Sfx_Taser_Zap", 0.55f, 1750f, 0.55f);
+            _impactClip = BuildImpactClip("Sfx_Impact_Thud", 0.45f);
+            _alertClip = BuildVoiceClip("Sfx_Police_Halt", 0.42f, 320f, 268f, 190f, true);
+            _checkpointClip = BuildChimeClip("Sfx_Checkpoint", 0.5f);
+        }
+
+        /// <summary>거리감을 주고 싶은 소리(경찰 등)에 공간 음향을 건다.</summary>
+        public void SetSpatialBlend(float blend)
+        {
+            if (_source == null) return;
+            _source.spatialBlend = Mathf.Clamp01(blend);
+            _source.rolloffMode = AudioRolloffMode.Linear;
+            _source.minDistance = 3f;
+            _source.maxDistance = 26f;
         }
 
         public void PlayJump()
@@ -54,6 +72,98 @@ namespace Velo.StumbleHome.Core
         public void PlayPunch()
         {
             if (_source != null && _punchClip != null) _source.PlayOneShot(_punchClip, 0.6f);
+        }
+
+        public void PlayTaser()
+        {
+            if (_source != null && _taserClip != null) _source.PlayOneShot(_taserClip, 0.85f);
+        }
+
+        public void PlayImpact()
+        {
+            if (_source != null && _impactClip != null) _source.PlayOneShot(_impactClip, 0.95f);
+        }
+
+        public void PlayAlert()
+        {
+            if (_source != null && _alertClip != null) _source.PlayOneShot(_alertClip, 0.9f);
+        }
+
+        public void PlayCheckpoint()
+        {
+            if (_source != null && _checkpointClip != null) _source.PlayOneShot(_checkpointClip, 0.6f);
+        }
+
+        private static AudioClip BuildBuzzClip(string name, float duration, float carrierHz, float noiseAmount)
+        {
+            int count = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[count];
+            float phase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = (float)i / count;
+                float freq = Mathf.Lerp(carrierHz, carrierHz * 0.34f, Mathf.Clamp01(t * 1.7f));
+                phase += 2f * Mathf.PI * freq / SampleRate;
+
+                float buzz = Mathf.Sign(Mathf.Sin(phase)) * 0.30f + Mathf.Sin(phase * 2.7f) * 0.16f;
+                float crackle = (Mathf.PerlinNoise(i * 0.9f, 1.7f) * 2f - 1f) * noiseAmount;
+                float env = Mathf.Clamp01(t / 0.02f) * Mathf.Pow(1f - t, 1.5f);
+
+                samples[i] = Mathf.Clamp((buzz + crackle) * env * 0.9f, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create(name, count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildImpactClip(string name, float duration)
+        {
+            int count = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[count];
+            float phase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = (float)i / count;
+                float freq = Mathf.Lerp(150f, 44f, Mathf.Clamp01(t * 1.2f));
+                phase += 2f * Mathf.PI * freq / SampleRate;
+
+                float thud = Mathf.Sin(phase) * 0.72f;
+                float crunch = (Mathf.PerlinNoise(i * 0.35f, 4.3f) * 2f - 1f) * 0.32f;
+                float env = Mathf.Exp(-t * 6.5f);
+
+                samples[i] = Mathf.Clamp((thud + crunch) * env, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create(name, count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip BuildChimeClip(string name, float duration)
+        {
+            int count = Mathf.CeilToInt(SampleRate * duration);
+            float[] samples = new float[count];
+            float phaseA = 0f;
+            float phaseB = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = (float)i / count;
+                phaseA += 2f * Mathf.PI * 880f / SampleRate;
+                phaseB += 2f * Mathf.PI * 1320f / SampleRate;
+
+                float tone = Mathf.Sin(phaseA) * 0.5f + Mathf.Sin(phaseB) * 0.28f;
+                float env = Mathf.Exp(-t * 5f) * Mathf.Clamp01(t / 0.01f);
+
+                samples[i] = Mathf.Clamp(tone * env, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create(name, count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         private static AudioClip BuildVoiceClip(string name, float duration, float startHz, float midHz, float endHz, bool includeWhoosh)
