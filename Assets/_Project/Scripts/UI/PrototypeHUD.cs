@@ -263,7 +263,6 @@ namespace Velo.StumbleHome.UI
 
             _small = new GUIStyle(GUI.skin.label) { fontSize = 13 };
             _small.normal.textColor = DimColor;
-            _small.normal.textColor = DimColor;
 
             _time = new GUIStyle(GUI.skin.label)
             {
