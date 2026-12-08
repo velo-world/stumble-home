@@ -187,8 +187,8 @@ namespace Velo.StumbleHome.Core
             BuildHomeEntrance(concrete);
 
             // 신호등 + 차량
-            CreateCrosswalk(RoadBStart, RoadBEnd, RoadBLanes, 0f, "B");
-            CreateCrosswalk(RoadDStart, RoadDEnd, RoadDLanes, 6.5f, "D");
+            CreateCrosswalk(RoadBStart, RoadBEnd, RoadBLanes, 0f, "B", false);
+            CreateCrosswalk(RoadDStart, RoadDEnd, RoadDLanes, 6.5f, "D", true);
 
             // 체크포인트
             _gates = CreateCheckpoints();
@@ -424,12 +424,15 @@ namespace Velo.StumbleHome.Core
             _homeDoor = door.AddComponent<HomeDoor>();
         }
 
-        private void CreateCrosswalk(float zStart, float zEnd, float[] lanes, float phase, string suffix)
+        private void CreateCrosswalk(float zStart, float zEnd, float[] lanes, float phase, string suffix, bool denseTraffic)
         {
             GameObject roadObject = new GameObject($"Crosswalk_{suffix}");
             roadObject.transform.SetParent(_world, false);
             CrosswalkRoad road = roadObject.AddComponent<CrosswalkRoad>();
             road.Configure(zStart, zEnd, lanes, phase);
+
+            // 4차선 큰 교차로는 차가 더 많고 더 빠르게 지나간다.
+            if (denseTraffic) road.SetTraffic(16f, 25f, 0.22f, 0.6f, 34f);
         }
 
         private CheckpointGate[] CreateCheckpoints()

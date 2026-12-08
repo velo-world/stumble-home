@@ -81,6 +81,16 @@ namespace Velo.StumbleHome.Obstacles
             phaseOffset = phase;
         }
 
+        /// <summary>차량 밀도와 속도를 바꾼다. 더 큰 교차로는 더 세게 설정한다.</summary>
+        public void SetTraffic(float minSpeed, float maxSpeed, float minGap, float maxGap, float maxCars)
+        {
+            minCarSpeed = Mathf.Max(1f, minSpeed);
+            maxCarSpeed = Mathf.Max(minCarSpeed, maxSpeed);
+            minSpawnGap = Mathf.Max(0.05f, minGap);
+            maxSpawnGap = Mathf.Max(minSpawnGap, maxGap);
+            maxActiveCars = Mathf.Max(1f, maxCars);
+        }
+
         private void Start()
         {
             BuildSignalLamps();
