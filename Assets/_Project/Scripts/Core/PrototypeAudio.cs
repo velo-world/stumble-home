@@ -14,6 +14,7 @@ namespace Velo.StumbleHome.Core
         private AudioClip _kickClip;
         private AudioClip _fallClip;
         private AudioClip _punchClip;
+        private AudioClip _wasaBariClip;
         private AudioClip _jumpClip;
         private AudioClip _taserClip;
         private AudioClip _impactClip;
@@ -38,6 +39,7 @@ namespace Velo.StumbleHome.Core
             _kickClip = BuildVoiceClip("Sfx_Kick_Euya", 0.34f, 210f, 340f, 175f, true);
             _fallClip = BuildVoiceClip("Sfx_Fall_Ah", 0.48f, 260f, 120f, 95f, false);
             _punchClip = BuildVoiceClip("Sfx_Punch_Huk", 0.20f, 180f, 230f, 130f, true);
+            _wasaBariClip = BuildVoiceClip("Sfx_WasaBari_Kiai", 0.24f, 400f, 300f, 120f, true);
             _jumpClip = BuildVoiceClip("Sfx_Jump_Hup", 0.16f, 190f, 310f, 270f, false);
             _taserClip = BuildBuzzClip("Sfx_Taser_Zap", 0.55f, 1750f, 0.55f);
             _impactClip = BuildImpactClip("Sfx_Impact_Thud", 0.45f);
@@ -74,6 +76,12 @@ namespace Velo.StumbleHome.Core
         public void PlayPunch()
         {
             if (_source != null && _punchClip != null) _source.PlayOneShot(_punchClip, 0.6f);
+        }
+
+        /// <summary>와사바리 기합 — 목을 감아 잡을 때 짧게 지르는 "흣!" 소리.</summary>
+        public void PlayWasaBari()
+        {
+            if (_source != null && _wasaBariClip != null) _source.PlayOneShot(_wasaBariClip, 0.85f);
         }
 
         public void PlayTaser()

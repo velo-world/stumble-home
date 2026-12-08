@@ -30,6 +30,17 @@ namespace Velo.StumbleHome.Core
     }
 
     /// <summary>
+    /// 와사바리로 목이 잡힌 뒤 잡은 쪽으로 잠깐 끌려오는 몸(플레이어, 취객 더미).
+    /// 넘어뜨리는 판정 직후 짧은 시간에만 호출된다.
+    /// </summary>
+    public interface IKnockdownPullable
+    {
+        /// <param name="worldPoint">끌려갈 방향의 기준점(잡은 쪽 몸 위치).</param>
+        /// <param name="deltaTime">이번 프레임 시간(초).</param>
+        void PullToward(Vector3 worldPoint, float deltaTime);
+    }
+
+    /// <summary>
     /// G로 등에 업고(사람 들기) 던질 수 있는 몸. 플레이어와 취객 더미가 구현한다.
     /// 위치는 모두 "목/어깨 기준점"의 월드 좌표로 주고받고, 각 구현이 자기 몸 기준점으로 환산한다.
     /// </summary>

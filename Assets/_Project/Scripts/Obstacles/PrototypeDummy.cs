@@ -10,13 +10,15 @@ namespace Velo.StumbleHome.Obstacles
     /// Phase 3에서 실제 취객 AI로 교체된다.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
-    public sealed class PrototypeDummy : MonoBehaviour, IPunchable, IHeavyBody, IKnockdownable
+    public sealed class PrototypeDummy : MonoBehaviour, IPunchable, IHeavyBody, IKnockdownable, IKnockdownPullable
     {
         [Header("맞았을 때")]
         [SerializeField, Min(0f)] private float impulseMultiplier = 1.4f;
         [SerializeField, Min(0f)] private float tumbleTorque = 6f;
         [SerializeField, Min(0f)] private float getUpDelay = 1.8f;
         [SerializeField, Min(0.1f)] private float getUpDuration = 0.7f;
+        [Tooltip("와사바리에 목이 잡힌 직후 잡은 쪽으로 끌려오는 가속도(m/s²).")]
+        [SerializeField, Min(0f)] private float wasaBariDragAcceleration = 16f;
 
         [Header("서 있을 때")]
         [SerializeField, Min(0f)] private float idleSwayDegrees = 9f;
@@ -149,6 +151,18 @@ namespace Velo.StumbleHome.Obstacles
         {
             if (_carried) return;
             ReceivePunch(impulse, hitPoint, source, 14f);
+        }
+
+        /// <summary>와사바리에 목이 잡힌 직후 — 잡은 쪽으로 잠깐 끌려온다.</summary>
+        public void PullToward(Vector3 worldPoint, float deltaTime)
+        {
+            if (_carried || _body == null || _body.isKinematic) return;
+
+            Vector3 direction = worldPoint - transform.position;
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.0001f) return;
+            direction.Normalize();
+            _body.AddForce(direction * wasaBariDragAcceleration, ForceMode.Acceleration);
         }
 
         private void ReleasePhysics()

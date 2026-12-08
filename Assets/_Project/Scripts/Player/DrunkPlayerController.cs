@@ -11,7 +11,7 @@ namespace Velo.StumbleHome.Player
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [DisallowMultipleComponent]
-    public sealed class DrunkPlayerController : MonoBehaviour, IPunchable, IKnockdownable, IHeavyBody
+    public sealed class DrunkPlayerController : MonoBehaviour, IPunchable, IKnockdownable, IHeavyBody, IKnockdownPullable
     {
         public enum MotionState
         {
@@ -114,14 +114,28 @@ namespace Velo.StumbleHome.Player
         [Tooltip("목을 감아 잡아당기는 힘. 상대는 발이 걸려 뒤로 쓰러진다.")]
         [SerializeField, Min(0f)] private float wasaBariPullForce = 11f;
         [SerializeField, Min(0f)] private float wasaBariLiftForce = 2.4f;
-        [Tooltip("와사바리 동작(팔 뻗어 목 감싸기 → 다리 걸기 → 앞으로 쏠리기) 재생 시간(초).")]
-        [SerializeField, Min(0.05f)] private float wasaBariAnimDuration = 0.65f;
+        [Tooltip("와사바리 동작(팔 뻗어 목 감싸기 → 다리 걸기 → 끌어내리기) 재생 시간(초).")]
+        [SerializeField, Min(0.05f)] private float wasaBariAnimDuration = 0.9f;
+        [Tooltip("동작 길이 대비 상대를 실제로 넘어뜨리는 판정 시점(0~1). 목을 감고 다리를 건 뒤라야 순서가 보인다.")]
+        [SerializeField, Range(0.2f, 0.95f)] private float wasaBariImpactPhase = 0.55f;
+        [Tooltip("동작 길이 대비 상체·골반을 앞·아래로 싣는 시점(0~1).")]
+        [SerializeField, Range(0.2f, 0.98f)] private float wasaBariPullPhase = 0.68f;
+        [Tooltip("목이 잡힌 상대가 잡은 쪽으로 끌려오는 시간(초).")]
+        [SerializeField, Min(0f)] private float wasaBariDragDuration = 0.2f;
+        [Tooltip("목이 잡힌 상대를 끌어오는 가속도(m/s²).")]
+        [SerializeField, Min(0f)] private float wasaBariDragAcceleration = 16f;
+        [Tooltip("끌어내릴 때 골반에 싣는 전진 충격량.")]
+        [SerializeField, Min(0f)] private float wasaBariLungeForce = 18f;
+        [Tooltip("끌어내릴 때 골반에 싣는 하강 충격량.")]
+        [SerializeField, Min(0f)] private float wasaBariDropForce = 5f;
+        [Tooltip("끌어내릴 때 몸을 회전시키는 토크.")]
+        [SerializeField, Min(0f)] private float wasaBariTumbleTorque = 2.2f;
         [SerializeField, Range(0f, 1f)] private float wasaBariSelfFallChance = 0.14f;
         [SerializeField, Range(0f, 1f)] private float wasaBariSelfFallChanceAtMaxDrunk = 0.55f;
         [SerializeField] private LayerMask wasaBariMask = ~0;
 
         [Header("사람 들기 (업기)")]
-        [Tooltip("G를 누르고 있으면 앞의 상대를 등에 업는다. 업고 있는 중 좌클릭이면 등 뒤로 집어던진다.")]
+        [Tooltip("G를 한 번 누르면 앞의 상대를 등에 업고, 다시 누르면 내려놓는다(토글). 업고 있는 중 좌클릭이면 등 뒤로 집어던진다.")]
         [SerializeField, Min(0f)] private float liftRange = 1.3f;
         [SerializeField, Min(0f)] private float liftRadius = 0.5f;
         [Tooltip("업힌 사람의 목/어깨 기준점을 운반자 몸통 기준 어디에 둘지. 살짝 등 뒤로 빼서 몸이 겹치지 않게 한다.")]
@@ -231,6 +245,13 @@ namespace Velo.StumbleHome.Player
         private float _wasaBariCooldownRemaining;
         private float _wasaBariTimer;
         private bool _wasaBariActive;
+        private IKnockdownable _wasaBariTarget;
+        private Vector3 _wasaBariNeckPoint;
+        private bool _wasaBariImpactPending;
+        private bool _wasaBariPullPending;
+        private IKnockdownable _wasaBariDragTarget;
+        private Vector3 _wasaBariDragAnchor;
+        private float _wasaBariDragRemaining;
         private IHeavyBody _carriedBody;
         private bool _isCarried;
         private Transform _carriedBy;
@@ -361,10 +382,41 @@ namespace Velo.StumbleHome.Player
             if (_wasaBariActive)
             {
                 _wasaBariTimer -= dt;
+                float elapsed = wasaBariAnimDuration - Mathf.Max(0f, _wasaBariTimer);
+
+                // 목을 감고 다리를 건 뒤에야 상대가 넘어지므로, 모션 중반에 판정을 넣는다.
+                if (_wasaBariImpactPending && elapsed >= wasaBariAnimDuration * wasaBariImpactPhase)
+                {
+                    ApplyWasaBariImpact();
+                }
+
+                // 마무리 단계에서 상체·골반을 앞·아래로 실어 끌어내리는 무게를 준다.
+                if (_wasaBariPullPending && elapsed >= wasaBariAnimDuration * wasaBariPullPhase)
+                {
+                    _wasaBariPullPending = false;
+                    if (visual != null && visual.IsActiveRagdollMode)
+                    {
+                        visual.AddPelvisImpulse(BodyForward * wasaBariLungeForce + Vector3.down * wasaBariDropForce);
+                        visual.AddPelvisTorque(new Vector3(wasaBariTumbleTorque, UnityEngine.Random.Range(-0.6f, 0.6f), wasaBariTumbleTorque * 0.5f));
+                    }
+                }
+
+                // 목이 잡힌 상대는 짧게 잡은 쪽으로 끌려온다.
+                if (_wasaBariDragRemaining > 0f)
+                {
+                    _wasaBariDragRemaining -= dt;
+                    if (_wasaBariDragTarget is IKnockdownPullable pullable && _wasaBariDragTarget is MonoBehaviour dragTarget && dragTarget != null)
+                    {
+                        pullable.PullToward(_wasaBariDragAnchor, dt);
+                    }
+                }
+
                 if (_wasaBariTimer <= 0f)
                 {
                     _wasaBariTimer = 0f;
                     _wasaBariActive = false;
+                    _wasaBariDragTarget = null;
+                    _wasaBariDragRemaining = 0f;
                 }
             }
 
@@ -721,7 +773,7 @@ namespace Velo.StumbleHome.Player
             _balance = 0f;
             _pendingSelfFall = 0f;
             _grabAnchor = null;
-            _wasaBariActive = false;
+            ClearWasaBariState();
             _isCarried = false;
             _carriedBy = null;
             DropCarriedBody();
@@ -842,7 +894,7 @@ namespace Velo.StumbleHome.Player
             _balance = 0f;
             _idleTimer = 0f;
             _grabAnchor = null;
-            _wasaBariActive = false;
+            ClearWasaBariState();
             _isCarried = false;
             _carriedBy = null;
             DropCarriedBody();
@@ -992,27 +1044,59 @@ namespace Velo.StumbleHome.Player
             _wasaBariCooldownRemaining = wasaBariCooldown;
             _wasaBariTimer = wasaBariAnimDuration;
             _wasaBariActive = true;
-            if (_audio != null) _audio.PlayPunch();
+            if (_audio != null) _audio.PlayWasaBari();
 
-            IKnockdownable target = FindKnockdownTarget(out Vector3 neckPoint);
-            if (target != null)
-            {
-                // 목을 감아 잡아당기면서 발이 걸리므로 상대는 뒤로 휘청이며 넘어진다.
-                Vector3 towardSelf = BodyPosition - neckPoint;
-                towardSelf.y = 0f;
-                if (towardSelf.sqrMagnitude < 0.0001f) towardSelf = -BodyForward;
-                Vector3 impulse = towardSelf.normalized * wasaBariPullForce + Vector3.up * wasaBariLiftForce;
-                target.ReceiveKnockdown(impulse, neckPoint, gameObject, "Wasa-bari - neck clinch and leg hook");
-                if (_audio != null) _audio.PlayImpact();
-            }
+            // 판정은 동작 중반(목을 감고 다리를 건 뒤)에 들어간다 — 잡히고 나서 걸려 넘어지는 순서가 보이게.
+            _wasaBariTarget = FindKnockdownTarget(out Vector3 neckPoint);
+            _wasaBariNeckPoint = neckPoint;
+            _wasaBariImpactPending = _wasaBariTarget != null;
+            _wasaBariPullPending = true;
+            _wasaBariDragTarget = null;
+            _wasaBariDragRemaining = 0f;
 
             // 만취하면 목을 잡다가 자기 발에 걸려 같이 넘어진다(빗나가도 헛발질로 넘어질 수 있다).
             float selfFallChance = Mathf.Lerp(wasaBariSelfFallChance, wasaBariSelfFallChanceAtMaxDrunk, SwayScale);
             if (UnityEngine.Random.value < selfFallChance)
             {
                 _pendingSelfFallReason = "Wasa-bari - tripped over own legs";
-                _pendingSelfFall = wasaBariAnimDuration * 0.85f;
+                _pendingSelfFall = wasaBariAnimDuration * 0.8f;
             }
+        }
+
+        /// <summary>목을 감고 다리를 건 시점 — 잡아당겨 넘어뜨리고, 잠깐 잡은 쪽으로 끌고 온다.</summary>
+        private void ApplyWasaBariImpact()
+        {
+            _wasaBariImpactPending = false;
+
+            IKnockdownable target = _wasaBariTarget;
+            _wasaBariTarget = null;
+            if (target is MonoBehaviour targetBehaviour && targetBehaviour == null) return;
+            if (target == null) return;
+
+            Vector3 neckPoint = _wasaBariNeckPoint;
+            Vector3 towardSelf = BodyPosition - neckPoint;
+            towardSelf.y = 0f;
+            if (towardSelf.sqrMagnitude < 0.0001f) towardSelf = -BodyForward;
+            Vector3 impulse = towardSelf.normalized * wasaBariPullForce + Vector3.up * wasaBariLiftForce;
+            target.ReceiveKnockdown(impulse, neckPoint, gameObject, "Wasa-bari - neck clinch and leg hook");
+
+            _wasaBariDragTarget = target;
+            _wasaBariDragAnchor = BodyPosition;
+            _wasaBariDragRemaining = wasaBariDragDuration;
+
+            if (_audio != null) _audio.PlayImpact();
+        }
+
+        /// <summary>넘어지거나 체크포인트로 돌아갈 때 진행 중인 와사바리 상태를 지운다.</summary>
+        private void ClearWasaBariState()
+        {
+            _wasaBariActive = false;
+            _wasaBariTimer = 0f;
+            _wasaBariTarget = null;
+            _wasaBariImpactPending = false;
+            _wasaBariPullPending = false;
+            _wasaBariDragTarget = null;
+            _wasaBariDragRemaining = 0f;
         }
 
         /// <summary>전방 와사바리 사거리 안에서 목을 잡을 수 있는 상대를 고른다.</summary>
@@ -1277,6 +1361,26 @@ namespace Velo.StumbleHome.Player
             KnockDown(string.IsNullOrEmpty(reason) ? "Wasa-bari" : reason, impulse);
         }
 
+        /// <summary>와사바리로 목이 잡힌 직후 — 잡은 쪽으로 잠깐 끌려온다.</summary>
+        void IKnockdownPullable.PullToward(Vector3 worldPoint, float deltaTime)
+        {
+            if (_isCarried || _state == MotionState.RoundOver) return;
+
+            Vector3 direction = worldPoint - BodyPosition;
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.0001f) return;
+            direction.Normalize();
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.AddPelvisAcceleration(direction * wasaBariDragAcceleration);
+            }
+            else
+            {
+                _horizontalVelocity += direction * (wasaBariDragAcceleration * deltaTime);
+            }
+        }
+
         private void UpdateGrab(bool wantsGrab)
         {
             if (!wantsGrab)
@@ -1350,7 +1454,7 @@ namespace Velo.StumbleHome.Player
             visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
             float wasaProgress = _wasaBariActive ? Mathf.Clamp01(1f - _wasaBariTimer / Mathf.Max(0.01f, wasaBariAnimDuration)) : 0f;
             visual.WasaBariPhase = wasaProgress;
-            visual.WasaBariBlend = _wasaBariActive ? Mathf.Clamp01(wasaProgress * 6f) * Mathf.Clamp01((1f - wasaProgress) * 4f) : 0f;
+            visual.WasaBariBlend = _wasaBariActive ? Mathf.Clamp01(wasaProgress * 10f) * Mathf.Clamp01((1f - wasaProgress) * 5f) : 0f;
             visual.CarryBlend = Mathf.MoveTowards(visual.CarryBlend, _carriedBody != null ? 1f : 0f, Time.deltaTime * 6f);
             visual.IdleUrgency = _state == MotionState.Walking && _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;
             visual.Stun = _state == MotionState.Stunned || _taserRemaining > 0f;
