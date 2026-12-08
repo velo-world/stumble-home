@@ -81,6 +81,14 @@ namespace Velo.StumbleHome.Obstacles
             _downTimer = 0f;
         }
 
+        /// <summary>경찰 테이저건에 맞았을 때. 감전되며 쓰러진다.</summary>
+        public void ApplyTaserShock(float duration)
+        {
+            float strength = Mathf.Clamp(duration, 0.5f, 5f) * 0.8f;
+            Vector3 impulse = new Vector3(Random.Range(-strength, strength), 2.2f, Random.Range(-strength, strength));
+            ReceivePunch(impulse, transform.position + Vector3.up * 1.1f, gameObject, 10f);
+        }
+
         private IEnumerator GetUpRoutine()
         {
             yield return new WaitForSeconds(getUpDelay);
