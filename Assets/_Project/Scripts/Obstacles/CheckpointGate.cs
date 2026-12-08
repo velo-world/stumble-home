@@ -14,6 +14,9 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField] private int index;
         [Tooltip("부활할 때 게이트 앞쪽으로 얼마나 지난 지점에 세운다.")]
         [SerializeField] private float respawnOffset = 1.4f;
+
+        [Tooltip("부활 지점을 지면에서 띄우는 높이(m). 경사 ±20%에서 1.4m 앞 지면이 최대 0.3m 솟는다.")]
+        [SerializeField] private float respawnLift = 0.35f;
         [Tooltip("게이트 판정 좌우 반폭(m). 골목 폭의 절반을 넣는다.")]
         [SerializeField] private float halfWidth = 4f;
 
@@ -36,7 +39,7 @@ namespace Velo.StumbleHome.Obstacles
         public bool IsActive => _active;
         public float HalfWidth => halfWidth;
         public Vector3 Forward => transform.forward;
-        public Vector3 SpawnPoint => transform.position + transform.forward * respawnOffset;
+        public Vector3 SpawnPoint => transform.position + transform.forward * respawnOffset + Vector3.up * respawnLift;
 
         public void Configure(int gateIndex, float width, float offset)
         {
