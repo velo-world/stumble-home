@@ -43,12 +43,15 @@ namespace Velo.StumbleHome.Network
                 2 => CharacterVisual.Palette.Ajusshi,
                 _ => CharacterVisual.Palette.Salaryman
             };
+            HumanoidSkinFollower.CharacterKind skinKind = (slot % 2 == 1)
+                ? HumanoidSkinFollower.CharacterKind.Buff
+                : HumanoidSkinFollower.CharacterKind.Normal;
 
             Vector3 spawnPos = new Vector3((slot - 0.5f) * 1.4f, 0.15f, 0f);
             transform.position = spawnPos;
 
             _meter = gameObject.GetComponent<DrunkMeter>() ?? gameObject.AddComponent<DrunkMeter>();
-            _visual = gameObject.GetComponentInChildren<CharacterVisual>() ?? CharacterVisual.Build(gameObject, palette);
+            _visual = gameObject.GetComponentInChildren<CharacterVisual>() ?? CharacterVisual.Build(gameObject, palette, skinKind);
             _controller = gameObject.GetComponent<DrunkPlayerController>() ?? gameObject.AddComponent<DrunkPlayerController>();
 
             GameTimer timer = Object.FindFirstObjectByType<GameTimer>();

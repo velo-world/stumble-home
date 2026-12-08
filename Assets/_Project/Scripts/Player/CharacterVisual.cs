@@ -150,16 +150,19 @@ namespace Velo.StumbleHome.Player
         }
 
         /// <summary>비주얼을 만들고 호스트 오브젝트의 자식으로 붙인다.</summary>
-        public static CharacterVisual Build(GameObject host, Palette palette)
+        public static CharacterVisual Build(
+            GameObject host,
+            Palette palette,
+            HumanoidSkinFollower.CharacterKind skinKind = HumanoidSkinFollower.CharacterKind.Normal)
         {
             GameObject visualRoot = new GameObject("Visual");
             visualRoot.transform.SetParent(host.transform, false);
             CharacterVisual visual = visualRoot.AddComponent<CharacterVisual>();
-            visual.Construct(palette);
+            visual.Construct(palette, skinKind);
             return visual;
         }
 
-        private void Construct(Palette palette)
+        private void Construct(Palette palette, HumanoidSkinFollower.CharacterKind skinKind)
         {
             _pivot = new GameObject("Pivot").transform;
             _pivot.SetParent(transform, false);
@@ -260,6 +263,21 @@ namespace Velo.StumbleHome.Player
             Part("TieKnot", PrimitiveType.Cube, _pivot, new Vector3(0.01f, 0.34f, 0.25f), new Vector3(0.10f, 0.07f, 0.06f), palette.Tie);
 
             BuildRagdoll();
+
+            // Meshy Humanoid FBX가 Resources/Characters/에 있으면 프리미티브 대신 입힌다.
+            HumanoidSkinFollower.TryAttach(
+                this,
+                skinKind,
+                _pivot,
+                _head,
+                _armLeft,
+                _elbowLeft,
+                _armRight,
+                _elbowRight,
+                _legLeft,
+                _kneeLeft,
+                _legRight,
+                _kneeRight);
         }
 
         private void BuildRagdoll()
