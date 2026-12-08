@@ -33,10 +33,10 @@ namespace Velo.StumbleHome.Player
         [SerializeField] private CharacterVisual visual;
 
         [Header("이동")]
-        [SerializeField, Min(0f)] private float walkSpeed = 2.3f;
-        [SerializeField, Min(0f)] private float sprintMultiplier = 1.8f;
-        [SerializeField, Min(0.1f)] private float acceleration = 4.8f;
-        [SerializeField, Min(0f)] private float turnSpeed = 260f;
+        [SerializeField, Min(0f)] private float walkSpeed = 4.5f;
+        [SerializeField, Min(0f)] private float sprintMultiplier = 1.6f;
+        [SerializeField, Min(0.1f)] private float acceleration = 9.5f;
+        [SerializeField, Min(0f)] private float turnSpeed = 360f;
         [SerializeField, Min(1f)] private float jumpVelocity = 5.8f;
         [SerializeField] private float gravity = -22f;
 

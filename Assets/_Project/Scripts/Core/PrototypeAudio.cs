@@ -19,6 +19,7 @@ namespace Velo.StumbleHome.Core
         private AudioClip _impactClip;
         private AudioClip _alertClip;
         private AudioClip _checkpointClip;
+        private AudioClip _catHissClip;
 
         public static PrototypeAudio EnsureOn(GameObject host)
         {
@@ -42,6 +43,7 @@ namespace Velo.StumbleHome.Core
             _impactClip = BuildImpactClip("Sfx_Impact_Thud", 0.45f);
             _alertClip = BuildVoiceClip("Sfx_Police_Halt", 0.42f, 320f, 268f, 190f, true);
             _checkpointClip = BuildChimeClip("Sfx_Checkpoint", 0.5f);
+            _catHissClip = BuildVoiceClip("Sfx_Cat_Hiss", 0.32f, 820f, 1280f, 540f, true);
         }
 
         /// <summary>거리감을 주고 싶은 소리(경찰 등)에 공간 음향을 건다.</summary>
@@ -92,6 +94,11 @@ namespace Velo.StumbleHome.Core
         public void PlayCheckpoint()
         {
             if (_source != null && _checkpointClip != null) _source.PlayOneShot(_checkpointClip, 0.6f);
+        }
+
+        public void PlayCatHiss()
+        {
+            if (_source != null && _catHissClip != null) _source.PlayOneShot(_catHissClip, 0.85f);
         }
 
         private static AudioClip BuildBuzzClip(string name, float duration, float carrierHz, float noiseAmount)
