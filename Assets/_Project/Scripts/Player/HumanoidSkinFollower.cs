@@ -226,7 +226,8 @@ namespace Velo.StumbleHome.Player
             {
                 if (rightHand != null)
                 {
-                    float invScale = transform.localScale.x > 0.001f ? 1f / transform.localScale.x : 1f;
+                    float handWorldScale = Mathf.Max(0.0001f, rightHand.lossyScale.x);
+                    float invScale = 1f / handWorldScale;
                     soju.SetParent(rightHand, false);
                     soju.localPosition = new Vector3(0f, 0.04f, 0.03f) * invScale;
                     soju.localRotation = Quaternion.Euler(80f, 0f, -10f);
