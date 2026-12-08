@@ -10,31 +10,27 @@ namespace Velo.StumbleHome.Core
 {
     /// <summary>
     /// Phase 1 플레이어블 프로토타입 자동 생성기.
-    /// 아무 씬(빈 씬 포함)에서 Play만 누르면 인계동 먹자골목을 옮긴 800m 밤골목 코스(약 7분),
-    /// 3인칭 카메라, HUD, 플레이어, 경찰·차도·오토바이 장애물을 만든다.
-    /// 코스는 CourseSegment 목록으로 정의하며, 바닥·건물·가로등·전봇대·체크포인트·횡단보도·
-    /// 오토바이·경찰이 모두 구간 좌표계(Origin + Forward * 거리 + Right * 옆)로 배치되므로
-    /// 90도로 꺾이거나 대각선으로 꺾인 구간에서도 진행 축을 벗어나지 않는다.
+    /// 아무 씬(빈 씬 포함)에서 Play만 누르면 카카오맵 도보 817m 실제 동선
+    /// (강남역 먹자골목 → 역삼동 빌라촌)을 순수 회색 박스 블록아웃으로 세운다.
+    /// 남기는 것은 바닥·경사로·코너 슬래브, 연속 골목 벽면, 건물 매스, 체크포인트 게이트,
+    /// 마지막 빌라촌 골목의 현관문 4개(가짜 3 + 진짜 1), 테스트 더미·오토바이·경찰뿐이다.
+    /// 포장마차·쓰레기봉투·간판·가로등 같은 거리 소품은 틀 단계라 넣지 않는다.
+    /// 코스는 CourseSegment 목록으로 정의하며, 바닥·벽·건물·게이트·문이 모두 구간 좌표계
+    /// (Origin + Forward * 거리 + Right * 옆)로 배치되므로 90도로 꺾인 구간에서도 진행 축을 벗어나지 않는다.
     /// 씬에 이미 DrunkPlayerController가 있으면 아무것도 만들지 않는다.
     /// 실제 씬·프리팹 작업이 시작되면 이 컴포넌트를 지우면 된다(Phase 2).
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class PrototypeBootstrap : MonoBehaviour
     {
-        // ── 코스 설계값 ─────────────────────────────────────────────────────
+        // ── 코스 설계값 (카카오맵 도보 817m: 강남역 먹자골목 → 역삼동 빌라촌) ──
         private const float RoundMinutes = 7f;          // 제한시간 420초
-        private const float CourseLength = 800f;
-        private const float HomeDoorDistance = 795f;
-        private const float Zone1End = 180f;            // 먹자골목
-        private const float Zone2End = 360f;            // 인계동 대로변 횡단보도
-        private const float Zone3End = 600f;            // S자 상가 골목
-        private const float RampRise = 3.2f;            // 빌라촌 오르막 상승고
+        private const float CourseLength = 817f;
+        private const float Zone1End = 118f;            // 테헤란로1길 + 강남대로100길 — 네온 먹자골목
+        private const float Zone2End = 413f;            // 봉은사로18길 + 봉은사로6길 — 언덕 상권 골목
+        private const float Zone3End = 684f;            // 강남대로110길 + 봉은사로24길 — 불빛이 빠지는 전환
 
-        private const float RoadBMouthWidth = 19f;
-        private const float RoadDMouthWidth = 17f;
-
-        // 골목 벽면 · 코너 바닥 · 차도 경계
-        private const float CrosswalkBandWidth = 7.4f;    // 횡단보도 보행 띠 폭(가드레일 안쪽)
+        // 골목 벽면 · 코너 바닥
         private const float WallThickness = 0.55f;
         private const float WallSkirt = 1.4f;             // 벽 하단을 바닥 아래로 묻는 깊이
         private const float WallMaxChunk = 11f;           // 평지에서 한 토막 최대 길이
@@ -42,15 +38,19 @@ namespace Velo.StumbleHome.Core
         private const float WallSampleStep = 0.12f;       // 통로 개구부 판정 간격
         private const float WallJointOverlap = 0.04f;
         private const float WallOpeningMargin = 0.04f;
-        private const float RailHeight = 1.05f;
-        private const float RailThickness = 0.16f;
-        private const float CarLaneHalfWidth = 1.05f;     // 차체 폭 1.9m + 여유
         private const float CornerSlabMargin = 10f;
         private const float CornerSlabThickness = 0.4f;
 
-        private static readonly float[] CheckpointDistances = { 84f, 220f, 350f, 480f, 620f, 760f };
-        private static readonly float[] RoadBLanes = { -1.75f, 1.75f };
-        private static readonly float[] RoadDLanes = { -6f, -2f, 2f, 6f };
+        // 마지막 빌라촌 현관문 4개 (가짜 3 + 진짜 1)
+        private const int CourseSeed = 20261208;
+        private const int VillaDoorCount = 4;
+        private const int RealDoorIndex = 3;
+        private const float DoorWidth = 2.15f;
+        private const float DoorHeight = 2.24f;
+
+        private static readonly float[] CheckpointDistances = { 35f, 100f, 185f, 330f, 500f, 640f, 745f };
+        private static readonly float[] VillaDoorDistances = { 14f, 21f, 28f, 37f };
+        private static readonly int[] VillaDoorSides = { -1, 1, -1, 1 };
 
         private static readonly Color[] ShopFacades =
         {
@@ -67,26 +67,15 @@ namespace Velo.StumbleHome.Core
             new Color(0.24f, 0.22f, 0.19f)
         };
 
-        private static readonly Color[] NeonPalette =
-        {
-            new Color(0.95f, 0.16f, 0.55f),
-            new Color(0.25f, 0.95f, 0.90f),
-            new Color(1f, 0.55f, 0.18f),
-            new Color(0.55f, 0.35f, 1f),
-            new Color(0.95f, 0.20f, 0.22f),
-            new Color(0.35f, 1f, 0.55f)
-        };
-
-        private static readonly Color RailColor = new Color(0.33f, 0.35f, 0.39f);
-        private static readonly Color TunnelColor = new Color(0.02f, 0.025f, 0.04f);
-        private static readonly Color TunnelFrameColor = new Color(0.09f, 0.10f, 0.12f);
         private static readonly Color WallCapColor = new Color(0.10f, 0.11f, 0.13f);
         private static readonly Color BrickWallColor = new Color(0.27f, 0.21f, 0.18f);
         private static readonly Color StuccoWallColor = new Color(0.31f, 0.29f, 0.26f);
         private static readonly Color ConcreteWallColor = new Color(0.24f, 0.24f, 0.26f);
-        private static readonly Color ShopDoorColor = new Color(0.13f, 0.14f, 0.16f);
-        private static readonly Color WindowWarmColor = new Color(1f, 0.84f, 0.52f);
-        private static readonly Color WindowCoolColor = new Color(0.22f, 0.28f, 0.36f);
+        private static readonly Color DoorColor = new Color(0.20f, 0.24f, 0.21f);
+        private static readonly Color DoorFrameColor = new Color(0.11f, 0.12f, 0.14f);
+        private static readonly Color DoorLockColor = new Color(0.38f, 0.39f, 0.42f);
+        private static readonly Color DoorPlateColor = new Color(0.86f, 0.86f, 0.82f);
+        private static readonly Color DoorStepColor = new Color(0.29f, 0.30f, 0.33f);
 
         private static bool s_built;
         private bool _built;
@@ -100,27 +89,15 @@ namespace Velo.StumbleHome.Core
 
         private CoursePath _path;
         private readonly List<CourseSegment> _corridors = new List<CourseSegment>();
-        private readonly List<CourseSegment> _roads = new List<CourseSegment>();
-        private readonly List<CourseSegment> _wallRuns = new List<CourseSegment>();    // 벽·바닥을 세울 보행 영역(차도 제외)
-        private readonly List<CourseSegment> _crossings = new List<CourseSegment>();  // 횡단보도 보행 띠
-        private readonly List<float[]> _roadLanes = new List<float[]>();              // 차도별 차로 오프셋
-        private System.Random _rng = new System.Random(20261208);
+        private readonly List<CourseSegment> _wallRuns = new List<CourseSegment>();
+        private readonly List<BuildingRect> _buildings = new List<BuildingRect>();
+        private int _rngCounter;
         private int _groundIndex;
         private int _wallIndex;
-        private int _railIndex;
-        private int _panelIndex;
         private int _slabIndex;
 
-        // 코스 구간 (메인 경로)
-        private CourseSegment _a1, _a2, _a3, _roadB, _b1, _roadD, _b2;
-        private CourseSegment _c1, _c2, _c3, _c4a, _c4b;
-        private CourseSegment _e1, _e2, _e3;
-
-        // 갈림길 샛길 (메인 경로 밖)
-        private CourseSegment _fork1a, _fork1b, _fork1c, _fork2a, _fork2b;
-
-        // 횡단보도 건너편 모퉁이
-        private CourseSegment _landing;
+        // 코스 구간 (메인 경로) — 카카오맵 도보 817m 순서 그대로
+        private CourseSegment _s1, _s2, _s3, _s4, _s5, _s6, _s7, _s8;
 
         /// <summary>벽이 뻗는 한 줄. A→B는 벽 안쪽 면의 지면 선, Normal은 벽 두께가 향하는 바깥 방향이다.</summary>
         private struct WallLine
@@ -134,7 +111,6 @@ namespace Velo.StumbleHome.Core
             public Zone Area;
             public int Seed;
             public int Owner;
-            public bool Rail;
 
             public Vector3 PointAt(float distance)
             {
@@ -149,6 +125,15 @@ namespace Velo.StumbleHome.Core
             Avenue,
             BackAlley,
             Villa
+        }
+
+        /// <summary>세워 둔 건물의 발자국. 코너에서 다른 구간 건물과 겹치는 자리를 건너뛰는 데 쓴다.</summary>
+        private struct BuildingRect
+        {
+            public Vector3 Center;
+            public Vector3 Forward;
+            public float HalfLength;
+            public float HalfDepth;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -200,10 +185,10 @@ namespace Velo.StumbleHome.Core
                 CreateHud(player);
             });
 
-            Debug.Log($"[STUMBLE HOME] 7분(420초) 800m 밤골목 스테이지 준비 완료. 구간 {_path.Count}개, 벽면 {_wallIndex}개, 코너 바닥 {_slabIndex}개, 실시간 라이트 {CountRealtimeLights()}개. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
+            Debug.Log($"[STUMBLE HOME] 7분(420초) 817m 밤골목 블록아웃 준비 완료. 구간 {_path.Count}개, 벽면 {_wallIndex}개, 코너 바닥 {_slabIndex}개, 현관문 {VillaDoorCount}개(진짜 1), 실시간 라이트 {CountRealtimeLights()}개. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
         }
 
-        /// <summary>달빛(디렉셔널)을 빼고 실제로 켜진 조명 수를 센다. 조명 예산(28개) 확인용.</summary>
+        /// <summary>달빛(디렉셔널)을 빼고 실제로 켜진 조명 수를 센다. 조명 예산 확인용.</summary>
         private static int CountRealtimeLights()
         {
             int count = 0;
@@ -222,11 +207,12 @@ namespace Velo.StumbleHome.Core
 
         private static void ConfigureEnvironment()
         {
+            // 소품·가로등이 없어진 틀 단계라, 형태가 읽히도록 달빛과 환경광만 살짝 올린다.
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.12f, 0.14f, 0.20f);
+            RenderSettings.ambientLight = new Color(0.22f, 0.24f, 0.30f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.0075f;
+            RenderSettings.fogDensity = 0.0045f;
             RenderSettings.fogColor = new Color(0.03f, 0.04f, 0.08f);
             RenderSettings.skybox = null;
 
@@ -249,7 +235,7 @@ namespace Velo.StumbleHome.Core
             }
 
             directional.color = new Color(0.64f, 0.72f, 1f);
-            directional.intensity = 0.62f;
+            directional.intensity = 0.85f;
             directional.shadows = LightShadows.Soft;
             directional.transform.rotation = Quaternion.Euler(38f, -32f, 0f);
         }
@@ -263,65 +249,45 @@ namespace Velo.StumbleHome.Core
         }
 
         // ─────────────────────────────────────────────────────────────────────
-        // 코스 정의 (인계동 먹자골목 레퍼런스 · 800m)
+        // 코스 정의 (강남역 먹자골목 → 역삼동 빌라촌 · 817m)
         // ─────────────────────────────────────────────────────────────────────
 
         private void BuildCourse()
         {
             _path = new CoursePath();
             _corridors.Clear();
-            _roads.Clear();
             _wallRuns.Clear();
-            _crossings.Clear();
-            _roadLanes.Clear();
-            _rng = new System.Random(20261208);
+            _buildings.Clear();
+            _rngCounter = 0;
 
-            // 1구간 먹자골목 0~180m: 네온 골목 90m 직진 → 90도 우회전 → 대로변까지 90m
-            _a1 = AddRoute(new Vector3(0f, 0f, 0f), Vector3.forward, 90f, 18f);
-            _a2 = AddRoute(_a1.EndPoint, Vector3.right, 90f, 18f);
+            // 1구간 테헤란로1길 50m — 강남역 11번 출구 뒤 먹자골목 입구, 평지 · 폭 7.5m → 우회전
+            _s1 = AddRoute(new Vector3(0f, 0f, 0f), Vector3.right, 50f, 7.5f, 0f);
 
-            // 2구간 대로변 180~360m: 인도 → 2차선 횡단 → 대로변 보도 100m → 4차선 횡단 → 건너편 40m
-            _a3 = AddRoute(_a2.EndPoint, Vector3.right, 6f, 18f);
-            _roadB = AddRoad(_a3.EndPoint, Vector3.right, 12f, 90f, RoadBLanes);
-            _b1 = AddRoute(_roadB.EndPoint, Vector3.forward, 100f, 16f);
-            _roadD = AddRoad(_b1.EndPoint, Vector3.forward, 22f, 110f, RoadDLanes);
-            _b2 = AddRoute(_roadD.EndPoint, Vector3.forward, 40f, 16f);
+            // 2구간 강남대로100길 68m — 네온 술집 골목, 완만한 오르막 시작 · 폭 7.5m → 좌회전
+            _s2 = AddRoute(_s1.EndPoint, Vector3.back, 68f, 7.5f, 0.6f);
 
-            // 3구간 S자 상가 골목 360~600m: 첫 갈림길(큰길 vs 좁은 샛길) → 좌회전 → 두 번째 갈림길
-            _c1 = AddRoute(_b2.EndPoint, Vector3.forward, 60f, 16f);
-            _fork1a = AddBranch(_b2.EndPoint, Vector3.right, 26f, 8f);
-            _fork1b = AddBranch(_fork1a.EndPoint, Vector3.forward, 60f, 8f);
-            _fork1c = AddBranch(_fork1b.EndPoint, Vector3.left, 26f, 8f);
+            // 3구간 봉은사로18길 96m — CGV 뒤 언덕 오르막 시작 · 폭 8m → 우회전
+            _s3 = AddRoute(_s2.EndPoint, Vector3.right, 96f, 8f, 2.6f);
 
-            _c2 = AddRoute(_c1.EndPoint, Vector3.forward, 40f, 16f);
-            _c3 = AddRoute(_c2.EndPoint, Vector3.left, 50f, 16f);
+            // 4구간 봉은사로6길 199m — 언덕 상권 골목, 가장 긴 구간 · 폭 8m → 우회전
+            _s4 = AddRoute(_s3.EndPoint, Vector3.back, 199f, 8f, 6f);
 
-            _c4a = AddRoute(_c3.EndPoint, Vector3.forward, 50f, 16f);
-            _fork2a = AddBranch(_c3.EndPoint, new Vector3(-1f, 0f, 1f), 36f, 8f);
-            _fork2b = AddBranch(_fork2a.EndPoint, Vector3.forward, 24.5f, 8f);
-            _c4b = AddRoute(_c4a.EndPoint, Vector3.left, 40f, 16f);
+            // 5구간 강남대로110길 172m — 불빛이 빠지는 전환 골목 · 폭 7.5m → 우회전
+            _s5 = AddRoute(_s4.EndPoint, Vector3.left, 172f, 7.5f, 7.2f);
 
-            // 4구간 어두운 빌라촌 600~800m: 60m 직진 → 오르막 60m → 정상 80m 끝 현관문
-            _e1 = AddRoute(_c4b.EndPoint, Vector3.forward, 60f, 14f);
-            _e2 = AddRoute(_e1.EndPoint, Vector3.right, 60f, 14f, _e1.EndPoint.y + RampRise);
-            _e3 = AddRoute(_e2.EndPoint, Vector3.forward, 80f, 14f);
+            // 6구간 봉은사로24길 99m — 어둑한 원룸·주택 전환 골목 · 폭 6.5m → 좌회전
+            _s6 = AddRoute(_s5.EndPoint, Vector3.forward, 99f, 6.5f, 7.6f);
 
-            // 횡단보도 건너편 모퉁이: 4차선 로를 건넌 자리에서 바닥이 비어 허공으로 빠지던 곳
-            _landing = AddBranch(new Vector3(108f, 0f, 82f), Vector3.forward, 8f, 8f);
+            // 7구간 골목 진입 88m — 좁은 빌라촌 골목 · 폭 6m → 우회전
+            _s7 = AddRoute(_s6.EndPoint, Vector3.left, 88f, 6f, 8.2f);
 
-            // 횡단보도 보행 띠: 차도 위에서 실제로 걸어 건너는 폭. 양옆은 가드레일로 막는다.
-            AddCrossingBand(_roadB);
-            AddCrossingBand(_roadD);
+            // 8구간 테헤란로19길 45m — 마지막 빌라촌 골목, 현관문 4개 · 폭 6m
+            _s8 = AddRoute(_s7.EndPoint, Vector3.forward, 45f, 6f, 8.4f);
 
             if (Mathf.Abs(_path.TotalLength - CourseLength) > 0.5f)
             {
                 Debug.LogWarning($"[STUMBLE HOME] 코스 길이가 {_path.TotalLength:0.0}m로 설계값 {CourseLength:0}m와 다릅니다.", this);
             }
-        }
-
-        private CourseSegment AddRoute(Vector3 origin, Vector3 forward, float length, float width)
-        {
-            return AddRoute(origin, forward, length, width, origin.y);
         }
 
         private CourseSegment AddRoute(Vector3 origin, Vector3 forward, float length, float width, float endGroundY)
@@ -331,33 +297,6 @@ namespace Velo.StumbleHome.Core
             _wallRuns.Add(segment);
             _path.Add(segment);
             return segment;
-        }
-
-        private CourseSegment AddRoad(Vector3 origin, Vector3 forward, float crossingWidth, float roadSpan, float[] lanes)
-        {
-            CourseSegment segment = new CourseSegment(origin, forward, crossingWidth, roadSpan, origin.y);
-            _corridors.Add(segment);
-            _roads.Add(segment);
-            _roadLanes.Add(lanes);
-            _path.Add(segment);
-            return segment;
-        }
-
-        private CourseSegment AddBranch(Vector3 origin, Vector3 forward, float length, float width)
-        {
-            CourseSegment segment = new CourseSegment(origin, forward, length, width, origin.y);
-            _corridors.Add(segment);
-            _wallRuns.Add(segment);
-            return segment;
-        }
-
-        /// <summary>차도 위 보행 띠. 바닥은 차도 바닥을 그대로 쓰고, 양옆 경계만 가드레일로 세운다.</summary>
-        private CourseSegment AddCrossingBand(CourseSegment road)
-        {
-            CourseSegment band = new CourseSegment(road.Origin, road.Forward, road.Length, CrosswalkBandWidth, road.Origin.y);
-            _wallRuns.Add(band);
-            _crossings.Add(band);
-            return band;
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -373,31 +312,9 @@ namespace Velo.StumbleHome.Core
             BuildCornerSlabs();
             BuildAlleyWalls();
             BuildBuildings();
-            CreateCrosswalks();
-            BuildStartArea();
-            BuildMarketDressing();
-            BuildAvenueDressing();
-            BuildBackAlleyDressing();
-            BuildVillaDressing();
-            BuildWayfinding();
             BuildHomeEntrance();
 
             _gates = CreateCheckpoints();
-        }
-
-        private bool IsRoadSegment(CourseSegment segment)
-        {
-            for (int i = 0; i < _roads.Count; i++)
-            {
-                CourseSegment road = _roads[i];
-                if ((road.Origin - segment.Origin).sqrMagnitude < 0.01f &&
-                    (road.Forward - segment.Forward).sqrMagnitude < 0.001f)
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private void CreateGround()
@@ -405,15 +322,7 @@ namespace Velo.StumbleHome.Core
             _groundIndex = 0;
             for (int i = 0; i < _corridors.Count; i++)
             {
-                if (IsRoadSegment(_corridors[i])) continue;
-                // 건너편 모퉁이는 코너 바닥 슬래브가 깔기 때문에 여기서는 생략한다(바닥 겹침 방지).
-                if (IsLanding(_corridors[i])) continue;
                 BuildAlleyFloor(_corridors[i]);
-            }
-
-            for (int i = 0; i < _roads.Count; i++)
-            {
-                BuildRoadBed(_roads[i], i == 0 ? RoadBMouthWidth : RoadDMouthWidth);
             }
         }
 
@@ -432,98 +341,36 @@ namespace Velo.StumbleHome.Core
             _groundIndex++;
         }
 
-        private void BuildRoadBed(CourseSegment road, float mouthWidth)
-        {
-            Color roadColor = new Color(0.09f, 0.09f, 0.11f);
-            Color curbColor = new Color(0.24f, 0.25f, 0.28f);
-            Color stripeColor = new Color(0.88f, 0.88f, 0.84f);
-
-            float slopeLength = Mathf.Sqrt(road.Length * road.Length + road.Rise * road.Rise);
-            Vector3 middle = (road.StartPoint + road.EndPoint) * 0.5f;
-            Quaternion rotation = road.SlopeRotation;
-
-            GameObject asphalt = Spawn($"Road_{_groundIndex}", PrimitiveType.Cube, _world,
-                middle - (rotation * Vector3.up) * 0.2f - Vector3.up * (0.002f * (_groundIndex % 8)),
-                new Vector3(road.Width, 0.4f, slopeLength), roadColor);
-            asphalt.transform.rotation = rotation;
-            _groundIndex++;
-
-            // 횡단보도 흰 줄무늬: 진행 방향과 수직으로 깔린 가로 막대
-            int stripes = Mathf.FloorToInt((road.Length - 1.4f) / 1.35f);
-            for (int i = 0; i < stripes; i++)
-            {
-                float distance = 1.0f + i * 1.35f;
-                Vector3 position = road.PointAt(distance) + Vector3.up * 0.031f;
-                GameObject stripe = Spawn($"Road_{road.Length:0}_Stripe_{i}", PrimitiveType.Cube, _world, position,
-                    new Vector3(7.4f, 0.04f, 0.58f), stripeColor, false);
-                stripe.transform.rotation = road.Rotation;
-            }
-
-            // 골목 입구 쪽 보도 턱 (넘어짐 방지를 위해 콜라이더 없이 시각만)
-            for (int end = 0; end <= 1; end++)
-            {
-                float distance = end == 0 ? 0f : road.Length;
-                Vector3 position = road.PointAt(distance) + Vector3.up * 0.05f;
-                GameObject curb = Spawn($"Road_{road.Length:0}_Curb_{end}", PrimitiveType.Cube, _world, position,
-                    new Vector3(mouthWidth, 0.12f, 0.4f), curbColor, false);
-                curb.transform.rotation = road.Rotation;
-            }
-
-            // 차도 양옆 경계는 BuildAlleyWalls가 가드레일로 세운다(예전의 투명 벽은 없앴다).
-
-            // 차도 너머 배경 건물 실루엣
-            for (int side = -1; side <= 1; side += 2)
-            {
-                Vector3 backdropPosition = road.PointAt(road.Length * 0.5f) + road.Right * (side * (road.Width * 0.5f + 6f)) + Vector3.up * 6f;
-                GameObject backdrop = Spawn($"Road_{road.Length:0}_Backdrop_{side}", PrimitiveType.Cube, _world, backdropPosition,
-                    new Vector3(12f, 12f, road.Length + 8f), new Color(0.13f, 0.14f, 0.18f));
-                backdrop.transform.rotation = road.Rotation;
-            }
-        }
-
         // ─────────────────────────────────────────────────────────────────────
-        // 골목 벽면 · 코너 바닥 · 차도 경계
+        // 골목 벽면 · 코너 바닥
         // ─────────────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// 보행 영역(구간 사각형) 합집합의 경계에 벽을 연속으로 세운다.
-        /// 사이드 벽 두 줄과 시작·끝 단면까지 모두 같은 규칙으로 세우기 때문에,
+        /// 보행 영역(구간 사각형) 합집합의 경계에 순수 단색 블록 벽을 연속으로 세운다.
+        /// 사이드 벽 두 줄과 시작·끝 단면까지 모두 같은 규칙으로 처리하기 때문에,
         /// 코너의 바깥 모퉁이도 계단 모양으로 자동으로 닫히고 다른 구간과 겹치는
-        /// 자리(갈림길 입구·코너 연결부·횡단보도 진입부)만 정확히 터진다.
+        /// 자리(코너 연결부)만 정확히 터진다.
         /// </summary>
         private void BuildAlleyWalls()
         {
             _wallIndex = 0;
-            _railIndex = 0;
-            _panelIndex = 0;
 
             for (int i = 0; i < _wallRuns.Count; i++)
             {
                 CourseSegment segment = _wallRuns[i];
                 Zone zone = ZoneOf(segment);
-                bool rail = IsCrossingBand(segment);
 
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    BuildWallLine(SideWallLine(segment, side, zone, i, rail));
+                    BuildWallLine(SideWallLine(segment, side, zone, i));
                 }
 
-                BuildWallLine(CapWallLine(segment, true, zone, i, rail));
-                BuildWallLine(CapWallLine(segment, false, zone, i, rail));
-            }
-
-            // 차도는 벽이 아니라 난간과 터널 입구로 막는다.
-            for (int i = 0; i < _roads.Count; i++)
-            {
-                CourseSegment road = _roads[i];
-                BuildWallLine(RoadCurbLine(road, true, i));
-                BuildWallLine(RoadCurbLine(road, false, i));
-                BuildRoadBarrier(road, -1);
-                BuildRoadBarrier(road, 1);
+                BuildWallLine(CapWallLine(segment, true, zone, i));
+                BuildWallLine(CapWallLine(segment, false, zone, i));
             }
         }
 
-        private WallLine SideWallLine(CourseSegment segment, int side, Zone zone, int owner, bool rail)
+        private WallLine SideWallLine(CourseSegment segment, int side, Zone zone, int owner)
         {
             WallLine line;
             line.A = segment.SidePoint(0f, side * segment.Width * 0.5f);
@@ -535,11 +382,10 @@ namespace Velo.StumbleHome.Core
             line.Area = zone;
             line.Seed = owner * 8 + (side > 0 ? 3 : 5);
             line.Owner = owner;
-            line.Rail = rail;
             return line;
         }
 
-        private WallLine CapWallLine(CourseSegment segment, bool atStart, Zone zone, int owner, bool rail)
+        private WallLine CapWallLine(CourseSegment segment, bool atStart, Zone zone, int owner)
         {
             float distance = atStart ? 0f : segment.Length;
 
@@ -553,26 +399,6 @@ namespace Velo.StumbleHome.Core
             line.Area = zone;
             line.Seed = owner * 8 + (atStart ? 1 : 7);
             line.Owner = owner;
-            line.Rail = rail;
-            return line;
-        }
-
-        /// <summary>차도의 긴 변(보도 쪽 연석). 차가 지나가는 차도 끝은 BuildRoadBarrier가 막는다.</summary>
-        private WallLine RoadCurbLine(CourseSegment road, bool atStart, int index)
-        {
-            float distance = atStart ? 0f : road.Length;
-
-            WallLine line;
-            line.A = road.SidePoint(distance, -road.Width * 0.5f);
-            line.B = road.SidePoint(distance, road.Width * 0.5f);
-            line.Normal = atStart ? -road.Forward : road.Forward;
-            line.Length = road.Width;
-            line.Yaw = Mathf.Atan2(road.Right.x, road.Right.z) * Mathf.Rad2Deg;
-            line.Rise = 0f;
-            line.Area = ZoneOf(road);
-            line.Seed = 500 + index * 8 + (atStart ? 1 : 7);
-            line.Owner = -1;
-            line.Rail = true;
             return line;
         }
 
@@ -604,7 +430,7 @@ namespace Velo.StumbleHome.Core
             if (runStart >= 0) BuildWallSpan(line, runStart * step, line.Length);
         }
 
-        /// <summary>벽 두께 안쪽이 다른 보행 영역·차도와 겹치거나 차가 지나가는 차로면 그 자리는 뚫는다.</summary>
+        /// <summary>벽 두께 안쪽이 다른 보행 영역과 겹치면 그 자리는 뚫는다(코너 연결부).</summary>
         private bool IsPassageOpening(WallLine line, float distance)
         {
             Vector3 inner = line.PointAt(distance);
@@ -613,27 +439,6 @@ namespace Velo.StumbleHome.Core
             {
                 Vector3 point = inner + line.Normal * (WallThickness * 0.5f * t);
                 if (InsideWalkable(point, WallOpeningMargin, line.Owner)) return true;
-                if (!line.Rail && InsideRoad(point)) return true;
-                if (line.Rail && IsCarLane(point)) return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>차량이 지나가는 차로 띠 안인지. 난간이 차를 가로지르지 않게 띠마다 터 둔다.</summary>
-        private bool IsCarLane(Vector3 point)
-        {
-            for (int i = 0; i < _roads.Count; i++)
-            {
-                CourseSegment road = _roads[i];
-                float along = road.SignedDistance(point);
-                if (along < -1.5f || along > road.Length + 1.5f) continue;
-
-                float[] lanes = _roadLanes[i];
-                for (int l = 0; l < lanes.Length; l++)
-                {
-                    if (Mathf.Abs(along - (road.Length * 0.5f + lanes[l])) <= CarLaneHalfWidth) return true;
-                }
             }
 
             return false;
@@ -650,26 +455,10 @@ namespace Velo.StumbleHome.Core
             return false;
         }
 
-        private bool InsideRoad(Vector3 point)
-        {
-            for (int i = 0; i < _roads.Count; i++)
-            {
-                if (_roads[i].Contains(point)) return true;
-            }
-
-            return false;
-        }
-
         private void BuildWallSpan(WallLine line, float from, float to)
         {
             float length = to - from;
             if (length <= 0.02f) return;
-
-            if (line.Rail)
-            {
-                BuildRailSpan(line, from, to);
-                return;
-            }
 
             float maxChunk = Mathf.Abs(line.Rise) > 0.01f ? WallMaxChunkSlope : WallMaxChunk;
             int chunks = Mathf.Max(1, Mathf.CeilToInt(length / maxChunk));
@@ -699,8 +488,6 @@ namespace Velo.StumbleHome.Core
                         new Vector3(WallThickness + 0.18f, 0.12f, chunkLength + 0.10f), WallCapColor, false);
                     cap.transform.rotation = rotation;
                 }
-
-                DressWall(line, middle, chunkLength, height, key);
             }
 
             // 모퉁이에서 옆 벽과 만나는 자리. 0.55m 대각선 틈으로 허공이 보이지 않게 기둥으로 메운다.
@@ -721,135 +508,8 @@ namespace Velo.StumbleHome.Core
             _wallIndex++;
         }
 
-        /// <summary>구역마다 다른 얼굴을 붙인다. 먹자골목·이면도로는 네온 간판, 빌라촌은 창문과 대문.</summary>
-        private void DressWall(WallLine line, float middle, float length, float height, int key)
-        {
-            if (length < 2.4f || height < 2.55f) return;
-
-            float pick = Hash01(line.Seed, key);
-
-            if (line.Area == Zone.Villa)
-            {
-                if (height > 4.4f)
-                {
-                    int windows = length > 7f ? 2 : 1;
-                    for (int i = 0; i < windows; i++)
-                    {
-                        float offset = windows == 1 ? 0f : (i == 0 ? -length * 0.24f : length * 0.24f);
-                        bool lit = Hash01(line.Seed + i * 3, key) > 0.4f;
-                        WallPanel(line, middle + offset, 3.35f + (i % 2) * 1.55f, 1.2f, 0.95f,
-                            lit ? WindowWarmColor : WindowCoolColor, lit ? 1.6f : 0f);
-                    }
-                }
-                else if (pick > 0.5f)
-                {
-                    WallPanel(line, middle, 1.06f, 1.6f, 2.12f, ShopDoorColor, 0f);
-                }
-
-                return;
-            }
-
-            if (pick > 0.66f)
-            {
-                Color neon = NeonPalette[(line.Seed + key) % NeonPalette.Length];
-                WallPanel(line, middle, height - 0.52f, Mathf.Min(length - 1.2f, 4.8f), 0.46f, neon, 2.4f);
-            }
-            else if (pick > 0.44f)
-            {
-                WallPanel(line, middle, 1.15f, Mathf.Min(length - 1.4f, 3.4f), 2.3f, ShopDoorColor, 0f);
-            }
-
-            if (line.Area == Zone.Avenue && pick < 0.2f)
-            {
-                WallPanel(line, middle, 3.9f, 0.5f, 2.1f, new Color(0.82f, 0.90f, 1f), 1.8f);
-            }
-        }
-
-        /// <summary>벽면에 붙는 것(간판·창문·셔터). 벽 두께의 절반만큼만 골목 안쪽으로 나오게 붙인다.</summary>
-        private void WallPanel(WallLine line, float distance, float centerY, float length, float height, Color color, float emission)
-        {
-            Vector3 position = line.PointAt(distance) - line.Normal * 0.03f + Vector3.up * centerY;
-            GameObject panel = Spawn($"WallPanel_{_panelIndex}", PrimitiveType.Cube, _world, position,
-                new Vector3(0.10f, height, Mathf.Max(0.3f, length)), color, false, emission);
-            panel.transform.rotation = Quaternion.Euler(0f, line.Yaw, 0f);
-            _panelIndex++;
-        }
-
-        /// <summary>횡단보도 양옆·차도 가장자리 가드레일. 콜라이더는 펜스 전체를 덮는 얇은 상자로 둔다.</summary>
-        private void BuildRailSpan(WallLine line, float from, float to)
-        {
-            float length = to - from;
-            if (length < 0.25f) return;
-
-            float middle = (from + to) * 0.5f;
-            Quaternion rotation = Quaternion.Euler(0f, line.Yaw, 0f);
-            Vector3 basePoint = line.PointAt(middle) + line.Normal * (RailThickness * 0.5f);
-
-            GameObject blocker = Spawn($"Rail_{_railIndex}", PrimitiveType.Cube, _world,
-                basePoint + Vector3.up * (RailHeight * 0.5f),
-                new Vector3(RailThickness, RailHeight, length), RailColor);
-            blocker.transform.rotation = rotation;
-
-            Renderer blockerRenderer = blocker.GetComponent<Renderer>();
-            if (blockerRenderer != null) blockerRenderer.enabled = false;
-
-            for (int bar = 0; bar < 2; bar++)
-            {
-                float height = bar == 0 ? 0.52f : 0.99f;
-                GameObject rail = Spawn($"RailBar_{_railIndex}_{bar}", PrimitiveType.Cube, _world,
-                    basePoint + Vector3.up * height, new Vector3(0.08f, 0.08f, length), RailColor, false);
-                rail.transform.rotation = rotation;
-            }
-
-            int posts = Mathf.Max(2, Mathf.RoundToInt(length / 2.4f) + 1);
-            for (int i = 0; i < posts; i++)
-            {
-                float t = posts <= 1 ? 0.5f : (float)i / (posts - 1);
-                float distance = Mathf.Lerp(from + 0.08f, to - 0.08f, t);
-                GameObject post = Spawn($"RailPost_{_railIndex}_{i}", PrimitiveType.Cube, _world,
-                    line.PointAt(distance) + line.Normal * (RailThickness * 0.5f) + Vector3.up * (RailHeight * 0.5f),
-                    new Vector3(0.10f, RailHeight, 0.10f), RailColor, false);
-                post.transform.rotation = rotation;
-            }
-
-            _railIndex++;
-        }
-
-        /// <summary>차도 끝(차가 나타나고 사라지는 지점)의 터널 입구. 차는 그대로 지나가고 사람만 막힌다.</summary>
-        private void BuildRoadBarrier(CourseSegment road, int end)
-        {
-            float half = road.Width * 0.5f;
-            Vector3 center = road.PointAt(road.Length * 0.5f) + road.Right * (end * half);
-            Quaternion rotation = Quaternion.Euler(0f, road.Yaw, 0f);
-            float span = road.Length + 1f;
-            string tag = $"{road.Length:0}_{(end > 0 ? "P" : "N")}";
-
-            GameObject mouth = Spawn($"TunnelMouth_{tag}", PrimitiveType.Cube, _world,
-                center + road.Right * (end * 0.32f) + Vector3.up * 1.7f,
-                new Vector3(0.64f, 3.4f, span), TunnelColor);
-            mouth.transform.rotation = rotation;
-
-            for (int s = -1; s <= 1; s += 2)
-            {
-                GameObject post = Spawn($"TunnelPost_{tag}_{s}", PrimitiveType.Cube, _world,
-                    center + road.Forward * (s * (road.Length * 0.5f + 0.45f)) + road.Right * (end * 0.45f) + Vector3.up * 2f,
-                    new Vector3(0.9f, 4f, 0.9f), TunnelFrameColor);
-                post.transform.rotation = rotation;
-            }
-
-            GameObject beam = Spawn($"TunnelBeam_{tag}", PrimitiveType.Cube, _world,
-                center + road.Right * (end * 0.45f) + Vector3.up * 3.8f,
-                new Vector3(0.9f, 0.5f, span + 1f), TunnelFrameColor, false);
-            beam.transform.rotation = rotation;
-
-            GameObject warning = Spawn($"TunnelStripe_{tag}", PrimitiveType.Cube, _world,
-                center + road.Right * (end * 0.02f) + Vector3.up * 2.62f,
-                new Vector3(0.08f, 0.2f, span - 1.6f), new Color(1f, 0.66f, 0.16f), false, 2.2f);
-            warning.transform.rotation = rotation;
-        }
-
         /// <summary>
-        /// 구간이 끝나는 모든 지점에 정사각 코너 바닥을 깐다. L·S자 코너에서 두 바닥이
+        /// 구간이 끝나는 모든 지점에 정사각 코너 바닥을 깐다. L자 코너에서 두 바닥이
         /// 맞닿지 않아 생기던 삼각 틈을 덮어, 코너를 돌다 바닥 사이로 빠지는 곳을 없앤다.
         /// </summary>
         private void BuildCornerSlabs()
@@ -924,26 +584,6 @@ namespace Velo.StumbleHome.Core
             return ZoneAt(_path.DistanceAt(segment.PointAt(segment.Length * 0.5f)));
         }
 
-        private bool IsCrossingBand(CourseSegment segment)
-        {
-            for (int i = 0; i < _crossings.Count; i++)
-            {
-                if ((_crossings[i].Origin - segment.Origin).sqrMagnitude < 0.01f &&
-                    (_crossings[i].Forward - segment.Forward).sqrMagnitude < 0.001f)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private bool IsLanding(CourseSegment segment)
-        {
-            return (_landing.Origin - segment.Origin).sqrMagnitude < 0.01f &&
-                   (_landing.Forward - segment.Forward).sqrMagnitude < 0.001f;
-        }
-
         /// <summary>구역별 벽 높이. 2.6m 담벼락부터 7m 상가 벽면까지 이어 붙인다.</summary>
         private static float WallHeight(Zone zone, int seed, int key)
         {
@@ -991,7 +631,7 @@ namespace Velo.StumbleHome.Core
         }
 
         // ─────────────────────────────────────────────────────────────────────
-        // 건물
+        // 건물 (단색 박스 매스만)
         // ─────────────────────────────────────────────────────────────────────
 
         private void BuildBuildings()
@@ -999,8 +639,6 @@ namespace Velo.StumbleHome.Core
             for (int i = 0; i < _corridors.Count; i++)
             {
                 CourseSegment segment = _corridors[i];
-                if (IsRoadSegment(segment)) continue;
-
                 float midDistance = _path.DistanceAt(segment.PointAt(segment.Length * 0.5f));
                 BuildSegmentBuildings(segment, ZoneAt(midDistance), i);
             }
@@ -1024,6 +662,15 @@ namespace Velo.StumbleHome.Core
                     float lateral = side * (0.5f * segment.Width + 1.2f + depth * 0.5f);
                     Vector3 center = segment.SidePoint(cursor + blockLength * 0.5f, lateral);
                     if (OverlapsCorridor(center, segment.Yaw, blockLength, depth, 0.6f)) continue;
+                    if (OverlapsPlacedBuilding(center, segment.Yaw, blockLength, depth, 0.4f)) continue;
+
+                    _buildings.Add(new BuildingRect
+                    {
+                        Center = center,
+                        Forward = segment.Forward,
+                        HalfLength = blockLength * 0.5f,
+                        HalfDepth = depth * 0.5f
+                    });
 
                     SpawnBuilding(segment, zone, center, blockLength, depth, height, index, side, seed);
                 }
@@ -1046,522 +693,60 @@ namespace Velo.StumbleHome.Core
                 new Vector3(center.x, groundY - 1f + (height + 2f) * 0.5f, center.z),
                 new Vector3(depth, height + 2f, length), facade);
             body.transform.rotation = rotation;
-
-            GameObject lip = Spawn($"Roof_{seed}_{index}_{side}", PrimitiveType.Cube, _world,
-                new Vector3(center.x, groundY + height + 0.25f, center.z),
-                new Vector3(depth + 0.5f, 0.5f, length + 0.5f), new Color(0.11f, 0.12f, 0.15f), false);
-            lip.transform.rotation = rotation;
-
-            Vector3 faceOffset = -side * segment.Right * (depth * 0.5f + 0.06f);
-            int windows = 1 + (index + seed) % 3;
-
-            for (int w = 0; w < windows; w++)
-            {
-                float windowY = groundY + 2.6f + w * 2.1f;
-                if (windowY > groundY + height - 1.4f) break;
-
-                float along = (w % 2 == 0 ? 0.22f : -0.24f) * length;
-                Vector3 windowPosition = center + faceOffset + segment.Forward * along;
-                windowPosition.y = windowY;
-
-                bool lit = (index + w + seed) % 3 != 0;
-                Color windowColor = lit ? new Color(1f, 0.84f, 0.52f) : new Color(0.30f, 0.40f, 0.60f);
-
-                GameObject window = Spawn($"Win_{seed}_{index}_{side}_{w}", PrimitiveType.Cube, _world, windowPosition,
-                    new Vector3(0.10f, 1.05f, 1.35f), windowColor, false, lit ? 1.7f : 0f);
-                window.transform.rotation = rotation;
-            }
-
-            if ((zone == Zone.Market || zone == Zone.BackAlley) && (index + seed) % 2 == 0)
-            {
-                Color neon = NeonPalette[(index + seed) % NeonPalette.Length];
-                Vector3 signPosition = center + faceOffset;
-                signPosition.y = groundY + 3.0f;
-
-                GameObject neonSign = Spawn($"Neon_{seed}_{index}_{side}", PrimitiveType.Cube, _world, signPosition,
-                    new Vector3(0.12f, 0.55f, length * 0.72f), neon, false, 2.4f);
-                neonSign.transform.rotation = rotation;
-            }
-
-            if (zone == Zone.Villa)
-            {
-                Vector3 unitPosition = center + faceOffset + segment.Forward * (length * 0.30f);
-                unitPosition.y = groundY + 3.6f;
-                GameObject airConditioner = Spawn($"AC_{seed}_{index}_{side}", PrimitiveType.Cube, _world, unitPosition,
-                    new Vector3(0.46f, 0.52f, 0.72f), new Color(0.58f, 0.59f, 0.61f), false);
-                airConditioner.transform.rotation = rotation;
-
-                Vector3 railPosition = center + faceOffset + segment.Forward * (-length * 0.22f);
-                railPosition.y = groundY + 4.6f;
-                GameObject rail = Spawn($"Balcony_{seed}_{index}_{side}", PrimitiveType.Cube, _world, railPosition,
-                    new Vector3(0.08f, 0.9f, 1.9f), new Color(0.36f, 0.37f, 0.39f), false);
-                rail.transform.rotation = rotation;
-            }
         }
 
         // ─────────────────────────────────────────────────────────────────────
-        // 구간별 소품 · 조명
-        // ─────────────────────────────────────────────────────────────────────
-
-        private void BuildStartArea()
-        {
-            Color wallColor = new Color(0.13f, 0.14f, 0.17f);
-
-            GameObject wall = Spawn("StartWall", PrimitiveType.Cube, _world, new Vector3(0f, 3.2f, -4.5f),
-                new Vector3(20f, 6.4f, 1.2f), wallColor);
-            wall.transform.rotation = Quaternion.identity;
-
-            GameObject step = Spawn("StartStep", PrimitiveType.Cube, _world, new Vector3(0f, 0.04f, -1.4f),
-                new Vector3(4.2f, 0.1f, 1.6f), new Color(0.30f, 0.31f, 0.34f), false);
-            step.transform.rotation = Quaternion.identity;
-        }
-
-        private void BuildMarketDressing()
-        {
-            // 포차 (A1 왼쪽)
-            BuildPocha(_a1.SidePoint(14f, -5.4f), _a1.Yaw);
-            SpawnPointLight(_world, "PochaLight", _a1.SidePoint(14f, -4.2f) + Vector3.up * 2.3f,
-                new Color(1f, 0.62f, 0.28f), 3.2f, 11f);
-
-            // 술집 네온 (A1 오른쪽)
-            SpawnNeonPanel("BarSign", _a1.SidePoint(26f, 8.9f), _a1.Yaw, new Color(0.95f, 0.16f, 0.55f), 0.25f, 1.4f, 3.6f);
-            SpawnPointLight(_world, "BarSignLight", _a1.SidePoint(26f, 6.6f) + Vector3.up * 3.3f,
-                new Color(1f, 0.30f, 0.65f), 3f, 10f);
-
-            // 편의점 (A1 왼쪽)
-            SpawnNeonPanel("Store_A", _a1.SidePoint(42f, -8.9f), _a1.Yaw, new Color(0.35f, 0.95f, 0.9f), 0.30f, 3.2f, 5.4f);
-            SpawnPointLight(_world, "StoreLight_A", _a1.SidePoint(42f, -6.8f) + Vector3.up * 2.6f,
-                new Color(0.4f, 1f, 0.92f), 3.2f, 12f);
-
-            // 골목 네온 간판 줄
-            BuildNeonRow(_a1, 34f, 84f, 11f, 1);
-            BuildNeonRow(_a2, 8f, 84f, 11f, 2);
-
-            // 코너 상가 불빛 (90도 우회전 지점)
-            SpawnNeonPanel("CornerStore", _a2.SidePoint(4f, 8.9f), _a2.Yaw, new Color(1f, 0.55f, 0.18f), 0.30f, 3.0f, 5.0f);
-            SpawnPointLight(_world, "CornerStoreLight", _a2.SidePoint(4f, 6.8f) + Vector3.up * 2.8f,
-                new Color(1f, 0.72f, 0.42f), 3f, 11f);
-
-            // 바닥 소품
-            ScatterProps(_a1, 8f, 86f, 9f, 1);
-            ScatterProps(_a2, 6f, 86f, 9f, 2);
-            for (int i = 0; i < 6; i++)
-            {
-                float distance = 12f + i * 13f;
-                PrototypeProps.Puddle(_world, _a1.SidePoint(distance, Rng(-3.4f, 3.4f)), Rng(0.9f, 1.6f));
-            }
-
-            // 출발 지점 근처 가로등 2개 (실제 조명은 1개만)
-            SpawnStreetLamp(_a1, 30f, 1, true);
-            SpawnStreetLamp(_a2, 24f, 1, false);
-            SpawnStreetLamp(_a2, 62f, -1, false);
-        }
-
-        private void BuildAvenueDressing()
-        {
-            // 2차선 횡단보도 앞 인도
-            SpawnStreetLamp(_a3, 3f, 1, true);
-            SpawnCone(_a3.SidePoint(3f, 6.2f), _a3.Yaw);
-            SpawnCone(_a3.SidePoint(3f, -6.4f), _a3.Yaw);
-
-            // 대로변 보도 (B1)
-            SpawnStreetLamp(_b1, 30f, 1, true);
-            SpawnStreetLamp(_b1, 74f, -1, false);
-            SpawnStreetLamp(_b1, 62f, -1, false);
-
-            // 가로수 — 차도 쪽(서쪽)은 도로와 겹치므로 동쪽 보도에만 세운다.
-            for (float distance = 12f; distance < _b1.Length - 8f; distance += 22f)
-            {
-                SpawnTree(_b1.SidePoint(distance, 6.4f));
-            }
-
-            // 4차선 횡단보도 앞 보도
-            SpawnStreetLamp(_b2, 12f, 1, false);
-            SpawnStreetLamp(_b2, 30f, 1, true);
-
-            // 쓰레기·콘·웅덩이
-            PrototypeProps.TrashPile(_world, _b1.SidePoint(58f, 6.2f), _b1.Yaw, 3);
-            SpawnCone(_b2.SidePoint(4f, 6.0f), _b2.Yaw);
-            for (int i = 0; i < 5; i++)
-            {
-                PrototypeProps.Puddle(_world, _b1.SidePoint(18f + i * 18f, Rng(-4f, 4f)), Rng(1.0f, 1.8f));
-            }
-        }
-
-        private void BuildBackAlleyDressing()
-        {
-            // 첫 갈림길: 큰길(경찰 순찰) 쪽
-            SpawnStreetLamp(_c1, 10f, 1, true);
-
-            // 첫 갈림길: 좁은 샛길(고양이·쓰레기봉투) 쪽
-            SpawnStreetLamp(_fork1b, 20f, 1, true);
-            PrototypeProps.TrashPile(_world, _fork1a.SidePoint(12f, 2.4f), _fork1a.Yaw, 4);
-            PrototypeProps.TrashPile(_world, _fork1b.SidePoint(34f, -2.4f), _fork1b.Yaw, 3);
-            PrototypeProps.TrashPile(_world, _fork1c.SidePoint(8f, 2.2f), _fork1c.Yaw, 5);
-
-            // S자 골목 상가
-            BuildNeonRow(_c1, 10f, 52f, 12f, 3);
-            BuildNeonRow(_c2, 6f, 34f, 11f, 4);
-            BuildNeonRow(_c3, 10f, 44f, 12f, 5);
-
-            SpawnNeonPanel("Store_C", _c2.SidePoint(20f, -7.9f), _c2.Yaw, new Color(0.35f, 0.95f, 0.9f), 0.30f, 3.2f, 5.2f);
-            SpawnPointLight(_world, "StoreLight_C", _c2.SidePoint(20f, -5.8f) + Vector3.up * 2.6f,
-                new Color(0.4f, 1f, 0.92f), 3f, 12f);
-
-            SpawnStreetLamp(_c2, 30f, 1, false);
-            SpawnStreetLamp(_c3, 24f, -1, true);
-            SpawnStreetLamp(_c4a, 28f, 1, true);
-            SpawnStreetLamp(_c4b, 20f, -1, false);
-
-            // 꺾이는 모퉁이 볼록거울
-            PrototypeProps.CornerMirror(_world, _c3.SidePoint(4f, 6.6f), _c3.Yaw - 90f);
-            PrototypeProps.CornerMirror(_world, _c4a.SidePoint(4f, 6.6f), _c4a.Yaw + 90f);
-
-            // 두 번째 갈림길 샛길(대각선 지름길)
-            SpawnStreetLamp(_fork2b, 12f, 1, true);
-            PrototypeProps.TrashPile(_world, _fork2a.SidePoint(20f, -2.2f), _fork2a.Yaw, 3);
-
-            ScatterProps(_c1, 8f, 54f, 10f, 3);
-            ScatterProps(_c2, 6f, 36f, 10f, 4);
-            ScatterProps(_c3, 8f, 44f, 10f, 5);
-            ScatterProps(_c4a, 8f, 42f, 10f, 6);
-
-            for (int i = 0; i < 8; i++)
-            {
-                float distance = 10f + i * 12f;
-                if (distance > _c2.Length - 6f) break;
-                PrototypeProps.Puddle(_world, _c2.SidePoint(distance, Rng(-3.2f, 3.2f)), Rng(0.9f, 1.7f));
-            }
-        }
-
-        private void BuildVillaDressing()
-        {
-            // 전봇대 + 전선 (빌라촌)
-            BuildUtilityLine(_e1, 10f, _e1.Length - 8f);
-            BuildUtilityLine(_e3, 10f, _e3.Length - 14f);
-
-            SpawnStreetLamp(_e1, 18f, -1, true);
-            SpawnStreetLamp(_e3, 50f, 1, false);
-
-            // 분리수거함
-            PrototypeProps.TrashPile(_world, _e1.SidePoint(46f, 5.4f), _e1.Yaw, 4);
-            PrototypeProps.TrashPile(_world, _e3.SidePoint(26f, -5.0f), _e3.Yaw, 3);
-
-            // 오르막 난간
-            for (float distance = 4f; distance < _e2.Length; distance += 6f)
-            {
-                Vector3 postPosition = _e2.SidePoint(distance, 6.2f);
-                GameObject post = Spawn($"RampRail_{distance:0}", PrimitiveType.Cylinder, _world,
-                    postPosition + Vector3.up * 0.5f, new Vector3(0.10f, 0.5f, 0.10f), new Color(0.32f, 0.33f, 0.36f), false);
-                post.transform.rotation = Quaternion.identity;
-            }
-
-            Vector3 railStart = _e2.SidePoint(4f, 6.2f) + Vector3.up * 0.95f;
-            Vector3 railEnd = _e2.SidePoint(_e2.Length, 6.2f) + Vector3.up * 0.95f;
-            PrototypeProps.Wire(_world, railStart, railEnd, 0f);
-
-            // 어두운 골목의 희미한 간판 2개
-            SpawnNeonPanel("VillaSign_A", _e1.SidePoint(30f, 6.9f), _e1.Yaw, new Color(0.95f, 0.55f, 0.25f), 0.14f, 0.7f, 2.2f);
-            SpawnNeonPanel("VillaSign_B", _e3.SidePoint(36f, -6.9f), _e3.Yaw, new Color(0.55f, 0.75f, 1f), 0.14f, 0.6f, 2.0f);
-
-            ScatterProps(_e1, 10f, 52f, 12f, 7);
-            ScatterProps(_e3, 12f, 72f, 12f, 8);
-        }
-
-        private void BuildUtilityLine(CourseSegment segment, float from, float to)
-        {
-            float step = Mathf.Max(8f, to - from) / Mathf.Max(1, Mathf.RoundToInt((to - from) / 16f));
-            Vector3 previousTop = Vector3.zero;
-            bool hasPrevious = false;
-
-            for (float distance = from; distance <= to + 0.01f; distance += step)
-            {
-                float side = ((int)(distance / step) % 2 == 0) ? 1f : -1f;
-                Vector3 poleBase = segment.SidePoint(distance, side * (segment.Width * 0.5f - 0.9f));
-                PrototypeProps.UtilityPole(_world, poleBase, segment.Yaw, 6.6f);
-
-                Vector3 top = poleBase + Vector3.up * 6.25f;
-                if (hasPrevious) PrototypeProps.Wire(_world, previousTop, top, 0.55f);
-                previousTop = top;
-                hasPrevious = true;
-            }
-        }
-
-        private void BuildPocha(Vector3 position, float yaw)
-        {
-            GameObject root = new GameObject("Pocha");
-            root.transform.SetParent(_world, false);
-            root.transform.position = position;
-            root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-
-            Color wood = new Color(0.34f, 0.24f, 0.18f);
-            Color tarp = new Color(0.80f, 0.33f, 0.10f);
-            Color tarpBack = new Color(0.46f, 0.20f, 0.10f);
-            Color stool = new Color(0.72f, 0.26f, 0.12f);
-
-            PrototypeProps.Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.55f, 0f), new Vector3(2.8f, 1.1f, 6.2f), wood, null, false, 2.4f, 0.15f, true);
-            PrototypeProps.Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.42f, 0f), new Vector3(3.6f, 0.18f, 6.8f), tarp);
-            PrototypeProps.Part(root.transform, PrimitiveType.Cube, new Vector3(-1.85f, 1.35f, 0f), new Vector3(0.22f, 2.2f, 6.6f), tarpBack);
-
-            for (int i = 0; i < 4; i++)
-            {
-                GameObject seat = Spawn($"PochaStool_{i}", PrimitiveType.Cylinder, _world,
-                    position + root.transform.right * 2.1f + root.transform.forward * (-2.4f + i * 1.7f) + Vector3.up * 0.22f,
-                    new Vector3(0.42f, 0.22f, 0.42f), stool);
-                seat.transform.rotation = Quaternion.identity;
-            }
-
-            GameObject stove = Spawn("PochaStove", PrimitiveType.Cylinder, _world,
-                position + root.transform.forward * (-2.2f) + Vector3.up * 1.25f,
-                new Vector3(0.7f, 0.16f, 0.7f), new Color(0.22f, 0.22f, 0.24f), false);
-            stove.transform.rotation = Quaternion.identity;
-        }
-
-        private void SpawnNeonPanel(string name, Vector3 position, float yaw, Color color, float thickness, float height, float length)
-        {
-            GameObject panel = Spawn(name, PrimitiveType.Cube, _world, position + Vector3.up * (height * 0.5f + 1.6f),
-                new Vector3(thickness, height, length), color, false, 2.6f);
-            panel.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-        }
-
-        private void BuildNeonRow(CourseSegment segment, float from, float to, float spacing, int seed)
-        {
-            int index = 0;
-            for (float distance = from; distance <= to; distance += spacing)
-            {
-                int side = (index + seed) % 2 == 0 ? 1 : -1;
-                float lateral = side * (segment.Width * 0.5f - 0.03f);
-                Vector3 position = segment.SidePoint(distance, lateral);
-                Color color = NeonPalette[(index + seed) % NeonPalette.Length];
-
-                bool vertical = (index + seed) % 3 == 0;
-                Vector3 size = vertical
-                    ? new Vector3(0.12f, Rng(1.0f, 1.6f), 0.55f)
-                    : new Vector3(0.12f, 0.45f, Rng(1.8f, 3.4f));
-
-                Vector3 center = position + Vector3.up * (vertical ? 2.4f : 2.55f);
-                GameObject sign = Spawn($"NeonRow_{seed}_{index}", PrimitiveType.Cube, _world, center, size, color, false, 2.5f);
-                sign.transform.rotation = Quaternion.Euler(0f, segment.Yaw, 0f);
-
-                index++;
-            }
-        }
-
-        private void ScatterProps(CourseSegment segment, float from, float to, float spacing, int seed)
-        {
-            int index = 0;
-            for (float distance = from; distance <= to; distance += spacing)
-            {
-                int side = (index + seed) % 2 == 0 ? -1 : 1;
-                float lateral = side * Rng(segment.Width * 0.34f, segment.Width * 0.5f - 0.4f);
-                Vector3 position = segment.SidePoint(distance, lateral);
-
-                switch ((index + seed) % 3)
-                {
-                    case 0:
-                        SpawnBin(position, segment.Yaw);
-                        break;
-                    case 1:
-                        SpawnCrate(position, segment.Yaw);
-                        break;
-                    default:
-                        for (int b = 0; b < 3; b++)
-                        {
-                            Vector3 bottlePosition = position + segment.Forward * (b * 0.26f) + segment.Right * (b * 0.12f);
-                            GameObject bottle = Spawn($"Bottle_{seed}_{index}_{b}", PrimitiveType.Cylinder, _world,
-                                bottlePosition + Vector3.up * 0.16f, new Vector3(0.09f, 0.16f, 0.09f),
-                                new Color(0.12f, 0.52f, 0.22f), false);
-                            bottle.transform.rotation = Quaternion.identity;
-                        }
-                        break;
-                }
-
-                index++;
-            }
-        }
-
-        private void SpawnBin(Vector3 position, float yaw)
-        {
-            Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
-            GameObject bin = Spawn("Bin", PrimitiveType.Cube, _world, position + Vector3.up * 0.45f,
-                new Vector3(0.9f, 0.9f, 0.7f), new Color(0.18f, 0.42f, 0.28f));
-            bin.transform.rotation = rotation;
-
-            GameObject lid = Spawn("BinLid", PrimitiveType.Cube, _world, position + Vector3.up * 0.95f,
-                new Vector3(0.96f, 0.08f, 0.76f), new Color(0.14f, 0.30f, 0.22f), false);
-            lid.transform.rotation = rotation;
-        }
-
-        private void SpawnCrate(Vector3 position, float yaw)
-        {
-            GameObject crate = Spawn("Crate", PrimitiveType.Cube, _world, position + Vector3.up * 0.32f,
-                new Vector3(0.9f, 0.64f, 0.9f), new Color(0.42f, 0.32f, 0.22f));
-            crate.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-        }
-
-        private void SpawnCone(Vector3 position, float yaw)
-        {
-            GameObject cone = Spawn("Cone", PrimitiveType.Cylinder, _world, position + Vector3.up * 0.32f,
-                new Vector3(0.5f, 0.32f, 0.5f), new Color(0.95f, 0.32f, 0.18f));
-            cone.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-        }
-
-        private void SpawnTree(Vector3 position)
-        {
-            GameObject trunk = Spawn("TreeTrunk", PrimitiveType.Cylinder, _world, position + Vector3.up * 1.1f,
-                new Vector3(0.24f, 1.1f, 0.24f), new Color(0.24f, 0.19f, 0.14f));
-            trunk.transform.rotation = Quaternion.identity;
-
-            GameObject crown = Spawn("TreeCrown", PrimitiveType.Sphere, _world, position + Vector3.up * 2.9f,
-                new Vector3(2.0f, 1.7f, 2.0f), new Color(0.13f, 0.26f, 0.16f), false);
-            crown.transform.rotation = Quaternion.identity;
-        }
-
-        private void SpawnStreetLamp(CourseSegment segment, float distance, int side, bool withLight)
-        {
-            float lateral = side * (segment.Width * 0.5f - 0.7f);
-            Vector3 position = segment.SidePoint(distance, lateral);
-            Vector3 armDirection = -side * segment.Right;
-            float yaw = Mathf.Atan2(armDirection.x, armDirection.z) * Mathf.Rad2Deg;
-
-            GameObject lamp = PrototypeProps.StreetLamp(_world, position, yaw, withLight, 3.9f, out _);
-
-            CapsuleCollider collider = lamp.AddComponent<CapsuleCollider>();
-            collider.center = new Vector3(0f, 1.95f, 0f);
-            collider.radius = 0.16f;
-            collider.height = 3.9f;
-            lamp.AddComponent<PrototypePole>();
-        }
-
-        // ─────────────────────────────────────────────────────────────────────
-        // 방향 표지판 · 랜드마크
-        // ─────────────────────────────────────────────────────────────────────
-
-        private void BuildWayfinding()
-        {
-            // 1구간: 90도 우회전 코너
-            SpawnTurnSign(_a2.SidePoint(3f, -6.0f), Vector3.forward, Vector3.right);
-            PrototypeProps.HomeBeacon(_world, _a1.SidePoint(56f, 7.4f), 13f);
-
-            // 2구간: 2차선 횡단 후 왼쪽으로 꺾여 대로변 보도로
-            SpawnTurnSign(_b1.SidePoint(4f, 5.2f), Vector3.right, Vector3.forward);
-
-            // 4차선 건너편 첫 갈림길: 큰길(직진) vs 좁은 샛길(오른쪽)
-            SpawnTurnSign(_c1.SidePoint(4f, -6.4f), Vector3.forward, Vector3.forward);
-            PrototypeProps.Signpost(_world, _fork1a.SidePoint(4f, -2.6f), _fork1a.Yaw + 90f, PrototypeProps.SignKind.SideAlleyCat, 0.85f);
-            SpawnTurnSign(_fork1a.SidePoint(7f, 2.4f), Vector3.right, Vector3.forward);
-            PrototypeProps.HomeBeacon(_world, _b2.SidePoint(18f, -6.2f), 13f);
-
-            // 3구간: 좌회전 코너 (C2 → C3)
-            SpawnTurnSign(_c3.SidePoint(5f, -6.2f), Vector3.forward, Vector3.left);
-
-            // 3구간: 왼쪽으로 꺾이는 코너 (C4a → C4b)
-            SpawnTurnSign(_c4b.SidePoint(5f, 6.2f), Vector3.forward, Vector3.left);
-
-            // 두 번째 갈림길: 오른쪽 큰길 vs 왼쪽 대각선 샛길
-            SpawnTurnSign(_c4a.SidePoint(4f, 6.2f), Vector3.left, Vector3.forward);
-            PrototypeProps.Signpost(_world, _fork2a.SidePoint(5f, 2.6f), -90f, PrototypeProps.SignKind.SideAlleyCat, 0.85f);
-            PrototypeProps.HomeBeacon(_world, _c4b.SidePoint(30f, -6.0f), 13f);
-
-            // 4구간: 빌라촌 코너와 오르막
-            SpawnTurnSign(_e1.SidePoint(5f, -5.6f), Vector3.left, Vector3.forward);
-            SpawnTurnSign(_e2.SidePoint(6f, 5.4f), Vector3.forward, Vector3.right);
-            SpawnTurnSign(_e3.SidePoint(6f, 4.8f), Vector3.right, Vector3.forward);
-
-            // 멀리서 보이는 집 방향 불빛
-            PrototypeProps.HomeBeacon(_world, _e3.SidePoint(58f, -5.2f), 15f);
-        }
-
-        /// <summary>플레이어가 진행하는 방향과 집 방향을 비교해 화살표가 알맞은 표지판을 세운다.</summary>
-        private void SpawnTurnSign(Vector3 position, Vector3 playerForward, Vector3 homeDirection)
-        {
-            Vector3 facing = -playerForward.normalized;
-            float yaw = Mathf.Atan2(facing.x, facing.z) * Mathf.Rad2Deg;
-            Vector3 right = Vector3.Cross(Vector3.up, playerForward.normalized);
-            float side = Vector3.Dot(homeDirection.normalized, right);
-
-            PrototypeProps.SignKind kind;
-            if (Mathf.Abs(side) < 0.4f) kind = PrototypeProps.SignKind.HomeStraight;
-            else if (side > 0f) kind = PrototypeProps.SignKind.HomeRight;
-            else kind = PrototypeProps.SignKind.HomeLeft;
-
-            PrototypeProps.Signpost(_world, position, yaw, kind);
-        }
-
-        // ─────────────────────────────────────────────────────────────────────
-        // 현관문
+        // 마지막 빌라촌 현관문 4개 (가짜 3 + 진짜 1)
         // ─────────────────────────────────────────────────────────────────────
 
         private void BuildHomeEntrance()
         {
-            CourseSegment segment = _e3;
-            float distance = HomeDoorDistance - (_path.TotalLength - segment.Length);
-            if (distance < 4f) distance = segment.Length - 5f;
+            // 테헤란로19길 끝: 똑같이 생긴 현관문 4개를 좌우로 번갈아 세운다.
+            // 가장 안쪽(마지막) 문이 우리 집이고, 나머지 3개는 다가가면 튕겨 나오는 남의 집이다.
+            for (int i = 0; i < VillaDoorCount; i++)
+            {
+                BuildVillaDoor(_s8, VillaDoorDistances[i], VillaDoorSides[i], i == RealDoorIndex, i);
+            }
+        }
 
-            Vector3 doorPosition = segment.PointAt(distance);
-            float facingYaw = segment.Yaw + 180f;
-            Quaternion rotation = Quaternion.Euler(0f, facingYaw, 0f);
-            Vector3 forward = rotation * Vector3.forward;
+        private void BuildVillaDoor(CourseSegment segment, float distance, int side, bool real, int index)
+        {
+            Vector3 facing = segment.Right * -side;      // 문이 바라보는 쪽 = 골목 안쪽
+            float yaw = Mathf.Atan2(facing.x, facing.z) * Mathf.Rad2Deg;
+            Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
 
-            // 건물 벽은 문 뒤(집 안쪽)에 세운다.
-            Vector3 wallPosition = doorPosition - forward * 0.9f + Vector3.up * 4.2f;
-            GameObject wall = Spawn("HomeWall", PrimitiveType.Cube, _world, wallPosition,
-                new Vector3(20f, 8.4f, 1.4f), new Color(0.15f, 0.16f, 0.20f));
-            wall.transform.rotation = rotation;
+            Vector3 face = segment.SidePoint(distance, side * segment.Width * 0.5f);
+            Vector3 doorCenter = face + facing * 0.09f + Vector3.up * (DoorHeight * 0.5f);
 
-            GameObject door = Spawn("HomeDoor", PrimitiveType.Cube, _world, doorPosition + Vector3.up * 1.15f,
-                new Vector3(2.4f, 2.3f, 0.35f), new Color(0.12f, 0.38f, 0.24f));
+            Spawn($"DoorFrame_{index}", PrimitiveType.Cube, _world, face + facing * 0.04f + Vector3.up * 1.32f,
+                new Vector3(DoorWidth + 0.40f, DoorHeight + 0.40f, 0.10f), DoorFrameColor, false).transform.rotation = rotation;
+
+            GameObject door = Spawn($"HomeDoor_{index}", PrimitiveType.Cube, _world, doorCenter,
+                new Vector3(DoorWidth, DoorHeight, 0.18f), DoorColor);
             door.transform.rotation = rotation;
 
-            GameObject step = Spawn("HomeDoorStep", PrimitiveType.Cube, _world,
-                doorPosition + forward * 1.1f + Vector3.up * 0.06f, new Vector3(3.4f, 0.12f, 1.5f),
-                new Color(0.30f, 0.31f, 0.34f), false);
-            step.transform.rotation = rotation;
+            Spawn($"DoorLock_{index}", PrimitiveType.Cube, _world, doorCenter + facing * 0.13f + Vector3.up * 0.18f,
+                new Vector3(0.24f, 0.36f, 0.08f), DoorLockColor, false).transform.rotation = rotation;
 
-            GameObject sign = Spawn("HomeSign", PrimitiveType.Cube, _world, doorPosition + Vector3.up * 2.75f,
-                new Vector3(1.5f, 0.45f, 0.08f), new Color(0.3f, 0.95f, 0.45f), false, 2.4f);
-            sign.transform.rotation = rotation;
+            Spawn($"DoorPlate_{index}", PrimitiveType.Cube, _world, face + facing * 0.12f + Vector3.up * 1.98f,
+                new Vector3(0.34f, 0.22f, 0.05f), DoorPlateColor, false).transform.rotation = rotation;
 
-            GameObject doorLock = Spawn("DoorLock", PrimitiveType.Cube, _world,
-                doorPosition + forward * 0.22f + Vector3.up * 1.35f, new Vector3(0.34f, 0.5f, 0.12f),
-                new Color(0.10f, 0.12f, 0.14f), false);
-            doorLock.transform.rotation = rotation;
+            Spawn($"DoorStep_{index}", PrimitiveType.Cube, _world, face + facing * 0.62f + Vector3.up * 0.05f,
+                new Vector3(2.90f, 0.10f, 1.10f), DoorStepColor, false).transform.rotation = rotation;
 
-            GameObject doorNumber = Spawn("DoorNumber", PrimitiveType.Cube, _world,
-                doorPosition + forward * 0.22f + Vector3.up * 1.9f, new Vector3(0.34f, 0.22f, 0.08f),
-                new Color(0.92f, 0.92f, 0.88f), false);
-            doorNumber.transform.rotation = rotation;
-
-            SpawnPointLight(_world, "PorchLight", doorPosition + forward * 0.9f + Vector3.up * 2.6f,
-                new Color(0.35f, 1f, 0.55f), 3.4f, 11f);
-
-            PrototypeProps.HomeBeacon(_world, doorPosition + forward * 2.6f + Vector3.right * 3.4f, 15f);
+            if (!real)
+            {
+                door.AddComponent<FakeHomeDoor>();
+                return;
+            }
 
             _homeMarker = door.transform;
             _homeDoor = door.AddComponent<HomeDoor>();
         }
 
         // ─────────────────────────────────────────────────────────────────────
-        // 횡단보도 · 체크포인트
+        // 체크포인트
         // ─────────────────────────────────────────────────────────────────────
-
-        private void CreateCrosswalks()
-        {
-            CreateCrosswalk("B", _roadB, RoadBLanes, 0f, false);
-            CreateCrosswalk("D", _roadD, RoadDLanes, 6.5f, true);
-        }
-
-        private void CreateCrosswalk(string suffix, CourseSegment road, float[] lanes, float phase, bool denseTraffic)
-        {
-            GameObject roadObject = new GameObject($"Crosswalk_{suffix}");
-            roadObject.transform.SetParent(_world, false);
-
-            CrosswalkRoad crosswalk = roadObject.AddComponent<CrosswalkRoad>();
-            crosswalk.Configure(road.Origin, road.Forward, road.Length, road.Width, lanes, phase);
-
-            // 4차선 큰 교차로는 차가 더 많고 더 빠르게 지나간다.
-            if (denseTraffic) crosswalk.SetTraffic(16f, 25f, 0.22f, 0.6f, 34f);
-        }
 
         private CheckpointGate[] CreateCheckpoints()
         {
@@ -1593,7 +778,8 @@ namespace Velo.StumbleHome.Core
         private GameObject CreatePlayer()
         {
             GameObject player = new GameObject("Player");
-            player.transform.position = new Vector3(0f, 0.15f, 6f);
+            player.transform.position = _s1.PointAt(8f) + Vector3.up * 0.15f;
+            player.transform.rotation = Quaternion.Euler(0f, _s1.Yaw, 0f);
             player.tag = "Player";
 
             CharacterController controller = player.AddComponent<CharacterController>();
@@ -1648,11 +834,11 @@ namespace Velo.StumbleHome.Core
 
         private void CreateDummies()
         {
-            CreateDummy("Dummy_Student", _a1.SidePoint(12f, -2.4f), CharacterVisual.Palette.Student, 0.5f);
-            CreateDummy("Dummy_Ajusshi", _a1.SidePoint(20f, 2.6f), CharacterVisual.Palette.Ajusshi, 2.1f);
-            CreateDummy("Dummy_Night", _a2.SidePoint(30f, 1.8f), CharacterVisual.Palette.Ajusshi, 4.3f);
-            CreateDummy("Dummy_Alley", _c2.SidePoint(18f, -2.2f), CharacterVisual.Palette.Student, 1.4f);
-            CreateDummy("Dummy_Villa", _e3.SidePoint(24f, 2.0f), CharacterVisual.Palette.Ajusshi, 3.2f);
+            CreateDummy("Dummy_Student", _s1.SidePoint(18f, -2.2f), CharacterVisual.Palette.Student, 0.5f);
+            CreateDummy("Dummy_Ajusshi", _s2.SidePoint(34f, 2.0f), CharacterVisual.Palette.Ajusshi, 2.1f);
+            CreateDummy("Dummy_Night", _s3.SidePoint(60f, -2.2f), CharacterVisual.Palette.Ajusshi, 4.3f);
+            CreateDummy("Dummy_Alley", _s4.SidePoint(90f, 2.4f), CharacterVisual.Palette.Student, 1.4f);
+            CreateDummy("Dummy_Villa", _s7.SidePoint(40f, 1.8f), CharacterVisual.Palette.Ajusshi, 3.2f);
         }
 
         private void CreateDummy(string name, Vector3 position, CharacterVisual.Palette palette, float phase)
@@ -1680,37 +866,58 @@ namespace Velo.StumbleHome.Core
         private void CreateStageObstacles()
         {
             // 배달 오토바이 6대 — 각자 맡은 구간의 진행 축을 따라 왕복 순환한다.
-            AlleyScooter.SpawnPatrol(_world, _a1, -2.4f, 12f);
-            AlleyScooter.SpawnPatrol(_world, _a2, 3.4f, 10.6f);
-            AlleyScooter.SpawnPatrol(_world, _b1, 1.6f, 12.6f);
-            AlleyScooter.SpawnPatrol(_world, _c1, -3.2f, 11.8f);
-            AlleyScooter.SpawnPatrol(_world, _c4a, 2.6f, 11.2f);
-            AlleyScooter.SpawnPatrol(_world, _e1, -2.2f, 10.2f);
+            AlleyScooter.SpawnPatrol(_world, _s1, -1.9f, 12f);
+            AlleyScooter.SpawnPatrol(_world, _s2, 1.9f, 10.6f);
+            AlleyScooter.SpawnPatrol(_world, _s3, -2.0f, 12.6f);
+            AlleyScooter.SpawnPatrol(_world, _s4, 2.0f, 11.8f);
+            AlleyScooter.SpawnPatrol(_world, _s5, -1.8f, 11.2f);
+            AlleyScooter.SpawnPatrol(_world, _s7, 1.4f, 10.2f);
 
-            // 길고양이 — 큰길보다 샛길에 많다.
-            AlleyCat.SpawnVisual(_world, _a1.SidePoint(30f, -5.2f), new Color(0.92f, 0.54f, 0.18f));
-            AlleyCat.SpawnVisual(_world, _a2.SidePoint(44f, 5.0f), new Color(0.18f, 0.18f, 0.22f));
-            AlleyCat.SpawnVisual(_world, _a1.SidePoint(58f, 5.6f), new Color(0.86f, 0.84f, 0.80f));
-            AlleyCat.SpawnVisual(_world, _fork1b.SidePoint(18f, -2.2f), new Color(0.14f, 0.14f, 0.16f));
-            AlleyCat.SpawnVisual(_world, _fork1b.SidePoint(44f, 2.4f), new Color(0.92f, 0.54f, 0.18f));
-            AlleyCat.SpawnVisual(_world, _fork2b.SidePoint(12f, -2.0f), new Color(0.18f, 0.18f, 0.24f));
-            AlleyCat.SpawnVisual(_world, _c3.SidePoint(24f, 5.2f), new Color(0.86f, 0.84f, 0.80f));
-            AlleyCat.SpawnVisual(_world, _e1.SidePoint(40f, -4.8f), new Color(0.92f, 0.54f, 0.18f));
+            // 길고양이 — 큰길보다 좁은 골목에 많다.
+            AlleyCat.SpawnVisual(_world, _s1.SidePoint(30f, -2.6f), new Color(0.92f, 0.54f, 0.18f));
+            AlleyCat.SpawnVisual(_world, _s2.SidePoint(44f, 2.4f), new Color(0.18f, 0.18f, 0.22f));
+            AlleyCat.SpawnVisual(_world, _s3.SidePoint(74f, 2.6f), new Color(0.86f, 0.84f, 0.80f));
+            AlleyCat.SpawnVisual(_world, _s4.SidePoint(60f, -2.8f), new Color(0.14f, 0.14f, 0.16f));
+            AlleyCat.SpawnVisual(_world, _s5.SidePoint(96f, 2.4f), new Color(0.92f, 0.54f, 0.18f));
+            AlleyCat.SpawnVisual(_world, _s6.SidePoint(52f, -2.0f), new Color(0.18f, 0.18f, 0.24f));
+            AlleyCat.SpawnVisual(_world, _s7.SidePoint(24f, -1.8f), new Color(0.86f, 0.84f, 0.80f));
 
-            // 불시 경찰 4명 — 먹자골목 1, 큰길 2, 빌라촌 1
-            AlleyPolice.SpawnVisual(_world, _a1.SidePoint(62f, 3.6f), _a1.Yaw + 180f, 14f, false);
-            AlleyPolice.SpawnVisual(_world, _c1.SidePoint(18f, -3.0f), _c1.Yaw + 90f, 8f, false);
-            AlleyPolice.SpawnVisual(_world, _c1.SidePoint(50f, 3.6f), _c1.Yaw, 0f, true);
-            AlleyPolice.SpawnVisual(_world, _e1.SidePoint(34f, -3.2f), _e1.Yaw + 160f, 10f, false);
+            // 불시 경찰 4명 — 먹자골목 1, 언덕 상권 2, 전환 골목 1
+            AlleyPolice.SpawnVisual(_world, _s1.SidePoint(42f, 1.8f), _s1.Yaw + 180f, 12f, false);
+            AlleyPolice.SpawnVisual(_world, _s3.SidePoint(70f, -2.0f), _s3.Yaw + 90f, 8f, false);
+            AlleyPolice.SpawnVisual(_world, _s4.SidePoint(120f, 2.2f), _s4.Yaw, 0f, true);
+            AlleyPolice.SpawnVisual(_world, _s6.SidePoint(54f, -1.8f), _s6.Yaw + 160f, 9f, false);
         }
 
         // ─────────────────────────────────────────────────────────────────────
         // 유틸
         // ─────────────────────────────────────────────────────────────────────
 
+        /// <summary>
+        /// 코스·건물 배치용 난수. 시드와 호출 순번만으로 값이 정해지는 해시라
+        /// 맵 모양이 실행마다 달라지지 않고, 같은 순서를 재현하면 배치를 그대로 검산할 수 있다.
+        /// </summary>
         private float Rng(float min, float max)
         {
-            return min + (float)_rng.NextDouble() * (max - min);
+            return min + Hash01(CourseSeed, _rngCounter++) * (max - min);
+        }
+
+        /// <summary>이미 세운 건물과 겹치는 발자국인지.</summary>
+        private bool OverlapsPlacedBuilding(Vector3 center, float yaw, float length, float depth, float margin)
+        {
+            Vector3 forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+
+            for (int i = 0; i < _buildings.Count; i++)
+            {
+                BuildingRect other = _buildings[i];
+                if (RectsOverlap(center, forward, length * 0.5f, depth * 0.5f,
+                        other.Center, other.Forward, other.HalfLength, other.HalfDepth, margin))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool OverlapsCorridor(Vector3 center, float yaw, float length, float depth, float margin)
@@ -1732,6 +939,7 @@ namespace Velo.StumbleHome.Core
             return false;
         }
 
+        /// <summary>2D OBB SAT. margin은 b 쪽 사각형에만 더한다.</summary>
         private static bool RectsOverlap(Vector3 aCenter, Vector3 aForward, float aHalfLength, float aHalfDepth,
             Vector3 bCenter, Vector3 bForward, float bHalfLength, float bHalfDepth, float margin)
         {
@@ -1759,21 +967,6 @@ namespace Velo.StumbleHome.Core
             float radiusA = aHalfLength * Mathf.Abs(Vector3.Dot(aForward, axis)) + aHalfDepth * Mathf.Abs(Vector3.Dot(aRight, axis));
             float radiusB = bHalfLength * Mathf.Abs(Vector3.Dot(bForward, axis)) + bHalfDepth * Mathf.Abs(Vector3.Dot(bRight, axis));
             return distance > radiusA + radiusB;
-        }
-
-        private Light SpawnPointLight(Transform parent, string name, Vector3 position, Color color, float intensity, float range)
-        {
-            GameObject lightObject = new GameObject(name);
-            lightObject.transform.SetParent(parent, false);
-            lightObject.transform.position = position;
-
-            Light light = lightObject.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.color = color;
-            light.intensity = intensity;
-            light.range = range;
-            light.shadows = LightShadows.None;
-            return light;
         }
 
         private static GameObject Spawn(string name, PrimitiveType type, Transform parent, Vector3 position, Vector3 scale, Color color,

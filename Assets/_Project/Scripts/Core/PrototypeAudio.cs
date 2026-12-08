@@ -22,6 +22,7 @@ namespace Velo.StumbleHome.Core
         private AudioClip _checkpointClip;
         private AudioClip _catHissClip;
         private AudioClip _sprintCollapseClip;
+        private AudioClip _wrongDoorClip;
 
         public static PrototypeAudio EnsureOn(GameObject host)
         {
@@ -48,6 +49,7 @@ namespace Velo.StumbleHome.Core
             _checkpointClip = BuildChimeClip("Sfx_Checkpoint", 0.5f);
             _catHissClip = BuildVoiceClip("Sfx_Cat_Hiss", 0.32f, 820f, 1280f, 540f, true);
             _sprintCollapseClip = BuildGaspClip("Sfx_SprintGasp", 0.62f);
+            _wrongDoorClip = BuildBuzzClip("Sfx_WrongDoor", 0.5f, 300f, 0.35f);
         }
 
         /// <summary>거리감을 주고 싶은 소리(경찰 등)에 공간 음향을 건다.</summary>
@@ -109,6 +111,12 @@ namespace Velo.StumbleHome.Core
         public void PlayCatHiss()
         {
             if (_source != null && _catHissClip != null) _source.PlayOneShot(_catHissClip, 0.85f);
+        }
+
+        /// <summary>남의 집 도어락에 손댔을 때 나는 낮은 경고음.</summary>
+        public void PlayWrongDoor()
+        {
+            if (_source != null && _wrongDoorClip != null) _source.PlayOneShot(_wrongDoorClip, 0.8f);
         }
 
         /// <summary>질주 끝에 다리가 풀리며 "허억" 하고 숨이 끊기는 소리 + 바닥에 털썩.</summary>
