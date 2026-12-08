@@ -90,7 +90,7 @@ namespace Velo.StumbleHome.Core
         /// 가로등. 갓은 항상 발광 머티리얼이고, withLight가 참일 때만 실제 Point Light를 붙인다.
         /// 팔은 local +Z로 뻗으므로 골목 안쪽을 향하도록 yaw를 정해 호출한다.
         /// </summary>
-        public static GameObject StreetLamp(Transform parent, Vector3 groundPosition, float yaw, bool withLight, float height = 3.9f, out Light light)
+        public static GameObject StreetLamp(Transform parent, Vector3 groundPosition, float yaw, bool withLight, float height, out Light light)
         {
             GameObject root = new GameObject("StreetLamp");
             root.transform.SetParent(parent, false);
