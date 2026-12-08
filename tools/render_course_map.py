@@ -170,7 +170,7 @@ def main():
 
     villa_mid = side_point(segments[12], segments[12]["length"] * 0.5, -segments[12]["width"] * 0.5 - 4)
     ax.annotate("테헤란로19길 빌라촌\n현관문 4개 (가짜 3 · 진짜 1)", xy=villa_mid,
-                xytext=(villa_mid[0] - 26, villa_mid[1] - 26), fontsize=8.5, color="#111827",
+                xytext=(villa_mid[0] - 44, villa_mid[1] - 30), fontsize=8.5, color="#111827",
                 ha="center", zorder=8,
                 arrowprops=dict(arrowstyle="-", color="#475569", lw=0.9),
                 bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor="#cbd5e1", alpha=0.9))
