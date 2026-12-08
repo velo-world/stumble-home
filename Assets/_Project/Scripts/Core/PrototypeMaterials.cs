@@ -13,6 +13,7 @@ namespace Velo.StumbleHome.Core
     {
         private static readonly Dictionary<string, Material> Cache = new Dictionary<string, Material>();
         private static Shader _litShader;
+        private static Shader _glowShader;
 
         public static Material Get(string key, Color color, float smoothness = 0.15f, float metallic = 0f)
         {
@@ -52,6 +53,25 @@ namespace Velo.StumbleHome.Core
 
             Cache[key] = material;
             return material;
+        }
+
+        /// <summary>
+        /// 빛줄기·바닥 조명처럼 겹쳐 그리는 반투명 발광용 셰이더.
+        /// 버텍스 색을 그대로 쓰므로 메시 정점 알파로 거리 페이드를 줄 수 있다.
+        /// </summary>
+        public static Shader GetGlowShader()
+        {
+            if (_glowShader != null) return _glowShader;
+
+            string[] candidates = { "Sprites/Default", "Legacy Shaders/Particles/Additive", "Unlit/Transparent" };
+            foreach (string shaderName in candidates)
+            {
+                _glowShader = Shader.Find(shaderName);
+                if (_glowShader != null) break;
+            }
+
+            if (_glowShader == null) _glowShader = GetLitShader();
+            return _glowShader;
         }
 
         private static Shader GetLitShader()
