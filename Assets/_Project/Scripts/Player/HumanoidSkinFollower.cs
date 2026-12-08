@@ -90,6 +90,10 @@ namespace Velo.StumbleHome.Player
             Collider[] cols = instance.GetComponentsInChildren<Collider>();
             for (int i = 0; i < cols.Length; i++) Destroy(cols[i]);
 
+            // 본이 루트에서 멀어져도 화면 밖 컬링으로 캐릭터가 사라지지 않게 한다.
+            SkinnedMeshRenderer[] smrs = instance.GetComponentsInChildren<SkinnedMeshRenderer>();
+            for (int i = 0; i < smrs.Length; i++) smrs[i].updateWhenOffscreen = true;
+
             HumanoidSkinFollower follower = instance.AddComponent<HumanoidSkinFollower>();
             follower.Init(
                 anim,
