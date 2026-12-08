@@ -11,8 +11,8 @@ Unity 없이 검사한다.
   2. 실제 궤적: 카카오맵 스크린샷에서 뜬 15개 꼭짓점(px)과 구간의 방향·길이가 일치
   3. 꺾임: 인접 구간 사이 각도가 8~120도(곧은 길·되돌아가는 구간 없음)
   4. 구간 겹침: 인접하지 않은 구간 사각형 교차 0, 골목 사이 최소 여유
-  5. 고도: 실사 로드뷰(CP1~CP7) 기준 — 시작 0 → 정상 20.5m(언덕) → 도착 6m,
-     뚜렷한 오르막·완만한 오르막·시원한 내리막이 섞이고 구간 경사가 10%를 넘지 않는지
+  5. 고도: 게임 체감형(실사 로드뷰 경사의 2.5배) — 시작 0 → 정상 48m(언덕) → 도착 9m,
+     뚜렷한 오르막·완만한 오르막·시원한 내리막이 섞이고 구간 경사가 ±25%를 넘지 않는지
   6. 벽: 마이터로 이은 벽 목록 — 골목 안으로 들어온 벽 0, 같은 선 위 겹친 벽 0,
      벽으로 둘러싸인 통로의 빈틈(밖에서 안이 보이는 곳) 0
   7. 체크포인트: 구간 안쪽(양 끝 5m 이상), 게이트 폭이 골목 폭 이하
@@ -34,6 +34,11 @@ HOME = "Assets/_Project/Scripts/Obstacles/HomeDoor.cs"
 TOL = 1e-3
 MAX_MITER = 12.0
 EXPECTED_STUB_COUNT = 9
+
+# 꺾임 바닥 모서리가 구간 지면에서 벌어져도 되는 최대치. 경사가 ±20%까지 커지면
+# 마이터가 6m 가까이 물러나며 두 구간 높이 차가 1.5m까지 벌어지고, 그 절반이 눈에 보인다.
+# (폭 7.5m 골목의 반폭 3.75m에서 0.85m = 횡경사 23%로, 가장 급한 오르막과 같은 기울기다.)
+MAX_FLOOR_SEAM = 0.85
 
 # 카카오맵 스크린샷(attachments/2026-12-08/IMG_0052)에서 뽑은 파란 실선 꼭짓점.
 # x는 동쪽, y는 남쪽 픽셀. 위에서 아래로 걸은 순서.
@@ -245,20 +250,21 @@ def check_elevation(segments):
             for i, seg in enumerate(segments) if seg["start"][1] - seg["end"][1] > 0.5]
     if abs(start_y) > TOL:
         fail(f"시작 지면이 {start_y}입니다(0이어야 합니다)")
-    if abs(end_y - 6.0) > TOL:
-        fail(f"도착 지면이 {end_y}입니다(6m)")
-    if not 19.5 <= peak <= 21.5:
-        fail(f"가장 높은 지점이 {peak}m입니다(정상 19.5~21.5m)")
+    if abs(end_y - 9.0) > TOL:
+        fail(f"도착 지면이 {end_y}입니다(9m)")
+    if not 46.0 <= peak <= 50.0:
+        fail(f"가장 높은 지점이 {peak}m입니다(정상 46~50m)")
     if len(dips) < 3:
         fail(f"내리막 구간이 {len(dips)}개입니다(3개 이상) — 정상 뒤로 내리막이 이어지는 실사 고도 흐름이 아닙니다")
 
-    # 구간마다 경사가 실제 골목 범위(±10%)를 벗어나지 않는지 — 고도 값을 잘못 적은 경우를 잡는다.
+    # 구간 경사는 게임 체감형 상한 ±20%에 반올림 여유를 둔 ±25% 안이어야 한다.
+    # (실사 경사의 2.5배. 이 상한을 넘으면 고도 값을 잘못 적은 것이다.)
     grades = []
     for seg in segments:
         grade = (seg["end"][1] - seg["start"][1]) / seg["length"]
         grades.append(grade)
-        if abs(grade) > 0.10:
-            fail(f"{seg['name']} 경사가 {grade * 100:+.1f}%입니다(±10% 이내)")
+        if abs(grade) > 0.25:
+            fail(f"{seg['name']} 경사가 {grade * 100:+.1f}%입니다(±25% 이내)")
     steepest = max(range(len(grades)), key=lambda i: abs(grades[i]))
     notes.append(f"고도 0 → 정상 {peak:.1f}m → 도착 {end_y:.1f}m, 내리막 {len(dips)}곳 ("
                  + ", ".join(f"{name} −{drop:.1f}m" for name, drop in dips) + ")")
@@ -336,7 +342,7 @@ def check_floor_seams(segments):
                 worst = step
                 worst_at = f"{segments[i]['name']}-{segments[i + 1]['name']} {'좌' if side < 0 else '우'}"
             worst_raw = max(worst_raw, raw)
-            if step > 0.45:
+            if step > MAX_FLOOR_SEAM:
                 fail(f"바닥 이음매 {segments[i]['name']}-{segments[i + 1]['name']} {'좌' if side < 0 else '우'}에서 "
                      f"모서리가 구간 지면에서 {step:.2f}m 벌어집니다")
     notes.append(f"바닥 이음매: 꺾임마다 모서리 높이가 구간 지면에서 최대 {worst:.2f}m 어긋남({worst_at}), "

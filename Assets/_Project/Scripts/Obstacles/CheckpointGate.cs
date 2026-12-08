@@ -17,6 +17,15 @@ namespace Velo.StumbleHome.Obstacles
         [Tooltip("게이트 판정 좌우 반폭(m). 골목 폭의 절반을 넣는다.")]
         [SerializeField] private float halfWidth = 4f;
 
+        /// <summary>
+        /// 기둥을 지면 아래로 묻는 깊이. 코스 경사가 ±20%까지 올라가면서 꺾임 근처 바닥이
+        /// 비스듬히 기울어도 기둥 밑동이 공중에 뜨지 않게 한다(통과 판정은 그대로).
+        /// </summary>
+        private const float GroundSink = 0.8f;
+
+        /// <summary>기둥이 지면 위로 보이는 높이. 묻는 깊이와 별개로 화면상 높이는 그대로 둔다.</summary>
+        private const float PostHeight = 2.6f;
+
         private static Material _idleMaterial;
         private static Material _activeMaterial;
 
@@ -73,12 +82,18 @@ namespace Velo.StumbleHome.Obstacles
             Color postColor = new Color(0.22f, 0.26f, 0.32f);
             Color capColor = new Color(0.10f, 0.13f, 0.17f);
 
+            // 기둥 밑동을 지면 아래 GroundSink만큼 묻는다. 기둥 머리는 PostHeight에 그대로 둔다.
+            // (Unity Cylinder 프리미티브는 높이 2라서 scale.y = 높이 / 2)
+            float postHeight = PostHeight + GroundSink;
+            float postScaleY = postHeight * 0.5f;
+            float postCenter = PostHeight - postHeight * 0.5f;
+
             GameObject strip = Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.03f, 0f), new Vector3(span - 1.2f, 0.05f, 0.5f), new Color(0.20f, 0.24f, 0.30f));
             Collider stripCollider = strip.GetComponent<Collider>();
             if (stripCollider != null) Object.Destroy(stripCollider);
 
-            Part(root.transform, PrimitiveType.Cylinder, new Vector3(-postX, 1.30f, 0f), new Vector3(0.22f, 1.30f, 0.22f), postColor);
-            Part(root.transform, PrimitiveType.Cylinder, new Vector3(postX, 1.30f, 0f), new Vector3(0.22f, 1.30f, 0.22f), postColor);
+            Part(root.transform, PrimitiveType.Cylinder, new Vector3(-postX, postCenter, 0f), new Vector3(0.22f, postScaleY, 0.22f), postColor);
+            Part(root.transform, PrimitiveType.Cylinder, new Vector3(postX, postCenter, 0f), new Vector3(0.22f, postScaleY, 0.22f), postColor);
             Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.55f, 0f), new Vector3(span + 0.7f, 0.22f, 0.26f), capColor);
             Part(root.transform, PrimitiveType.Cube, new Vector3(-postX, 2.70f, 0f), new Vector3(0.32f, 0.18f, 0.32f), capColor);
             Part(root.transform, PrimitiveType.Cube, new Vector3(postX, 2.70f, 0f), new Vector3(0.32f, 0.18f, 0.32f), capColor);
