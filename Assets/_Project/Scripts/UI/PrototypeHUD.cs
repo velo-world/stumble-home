@@ -17,6 +17,8 @@ namespace Velo.StumbleHome.UI
         [SerializeField] private Transform homeMarker;
         [SerializeField] private StageCheckpoints checkpoints;
 
+        private CoursePath _coursePath;
+
         private static readonly Color PanelColor = new Color(0.04f, 0.05f, 0.07f, 0.66f);
         private static readonly Color AccentColor = new Color(0.13f, 0.77f, 0.37f);
         private static readonly Color WarnColor = new Color(0.98f, 0.75f, 0.18f);
@@ -31,12 +33,15 @@ namespace Velo.StumbleHome.UI
         private GUIStyle _huge;
         private bool _stylesReady;
 
-        public void Configure(DrunkPlayerController playerRef, GameTimer timerRef, Transform homeRef, StageCheckpoints checkpointsRef = null)
+        public void Configure(DrunkPlayerController playerRef, GameTimer timerRef, Transform homeRef, StageCheckpoints checkpointsRef = null, CoursePath coursePath = null)
         {
             player = playerRef;
             timer = timerRef;
             homeMarker = homeRef;
-            checkpoints = checkpointsRef;
+            // 네트워크 쪽에서 다시 Configure할 때(NetworkPlayer)는 체크포인트·코스 없이 부르므로
+            // 이미 잡혀 있는 참조를 지우지 않는다.
+            if (checkpointsRef != null) checkpoints = checkpointsRef;
+            if (coursePath != null) _coursePath = coursePath;
         }
 
         private void OnGUI()
@@ -91,6 +96,16 @@ namespace Velo.StumbleHome.UI
             DrawRect(new Rect(center - 1f, balanceBar.y - 2f, 2f, balanceBar.height + 4f), new Color(1f, 1f, 1f, 0.55f));
         }
 
+        /// <summary>
+        /// 집까지 남은 거리. 꺾이는 코스에서는 직선거리가 아니라 코스 위 남은 거리를 쓴다.
+        /// 코스 경로가 없으면(옛 씬) 현관문까지 직선거리로 대신한다.
+        /// </summary>
+        private float RemainingDistance()
+        {
+            if (_coursePath != null && _coursePath.Count > 0) return _coursePath.RemainingFrom(player.BodyPosition);
+            return homeMarker != null ? Vector3.Distance(player.BodyPosition, homeMarker.position) : 0f;
+        }
+
         private void DrawTimer(float width)
         {
             string text = timer != null ? timer.Formatted : "--:--";
@@ -107,7 +122,7 @@ namespace Velo.StumbleHome.UI
             Rect panel = new Rect(width - 236f, 16f, 220f, 152f);
             DrawRect(panel, PanelColor);
 
-            float distance = homeMarker != null ? Vector3.Distance(player.BodyPosition, homeMarker.position) : 0f;
+            float distance = RemainingDistance();
             GUI.Label(new Rect(panel.x + 14f, panel.y + 8f, 200f, 22f), $"HOME  {distance:0} m", _label);
 
             if (checkpoints != null)

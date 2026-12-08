@@ -6,12 +6,16 @@ namespace Velo.StumbleHome.Obstacles
     /// <summary>
     /// 골목을 가로지르는 체크포인트 게이트. 통과하면 바닥 띠가 켜지고
     /// 이 위치가 플레이어의 새 부활 지점이 된다.
+    /// 게이트는 설치할 때 받은 방향(transform.forward)의 평면으로 판정하므로
+    /// 90도로 꺾인 코스에서도 z 좌표가 아니라 진행 방향 기준으로 통과를 가른다.
     /// </summary>
     public sealed class CheckpointGate : MonoBehaviour
     {
         [SerializeField] private int index;
-        [Tooltip("부활할 때 게이트에서 조금 지난 지점에 세운다.")]
-        [SerializeField] private float respawnOffsetZ = 0.6f;
+        [Tooltip("부활할 때 게이트 앞쪽으로 얼마나 지난 지점에 세운다.")]
+        [SerializeField] private float respawnOffset = 1.4f;
+        [Tooltip("게이트 판정 좌우 반폭(m). 골목 폭의 절반을 넣는다.")]
+        [SerializeField] private float halfWidth = 4f;
 
         private static Material _idleMaterial;
         private static Material _activeMaterial;
@@ -21,13 +25,15 @@ namespace Velo.StumbleHome.Obstacles
 
         public int Index => index;
         public bool IsActive => _active;
-        public float Z => transform.position.z;
-        public Vector3 SpawnPoint => transform.position + new Vector3(0f, 0f, respawnOffsetZ);
+        public float HalfWidth => halfWidth;
+        public Vector3 Forward => transform.forward;
+        public Vector3 SpawnPoint => transform.position + transform.forward * respawnOffset;
 
-        public void Configure(int gateIndex, float offsetZ)
+        public void Configure(int gateIndex, float width, float offset)
         {
             index = gateIndex;
-            respawnOffsetZ = offsetZ;
+            halfWidth = Mathf.Max(1f, width * 0.5f);
+            respawnOffset = offset;
             if (_strip != null) ApplyMaterial(false);
         }
 
@@ -38,6 +44,15 @@ namespace Velo.StumbleHome.Obstacles
             ApplyMaterial(true);
         }
 
+        /// <summary>이 월드 좌표가 게이트 평면을 지나 게이트 폭 안에 들어왔는지.</summary>
+        public bool HasPassed(Vector3 world)
+        {
+            Vector3 relative = world - transform.position;
+            relative.y = 0f;
+            if (Vector3.Dot(relative, transform.forward) < 0f) return false;
+            return Mathf.Abs(Vector3.Dot(relative, transform.right)) <= halfWidth;
+        }
+
         private void ApplyMaterial(bool on)
         {
             if (_idleMaterial == null) _idleMaterial = PrototypeMaterials.Get("checkpoint_idle", new Color(0.20f, 0.24f, 0.30f));
@@ -45,28 +60,32 @@ namespace Velo.StumbleHome.Obstacles
             if (_strip != null) _strip.sharedMaterial = on ? _activeMaterial : _idleMaterial;
         }
 
-        public static CheckpointGate Spawn(Transform parent, Vector3 position, int gateIndex, float offsetZ = 0.6f)
+        public static CheckpointGate Spawn(Transform parent, Vector3 position, float yaw, float width, int gateIndex, float offset = 1.4f)
         {
             GameObject root = new GameObject($"Checkpoint_{gateIndex}");
             root.transform.SetParent(parent, false);
             root.transform.position = position;
+            root.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            float span = Mathf.Max(2f, width);
+            float postX = Mathf.Max(1.4f, span * 0.5f - 0.7f);
 
             Color postColor = new Color(0.22f, 0.26f, 0.32f);
             Color capColor = new Color(0.10f, 0.13f, 0.17f);
 
-            GameObject strip = Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.03f, 0f), new Vector3(7.4f, 0.05f, 0.5f), new Color(0.20f, 0.24f, 0.30f));
+            GameObject strip = Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 0.03f, 0f), new Vector3(span - 1.2f, 0.05f, 0.5f), new Color(0.20f, 0.24f, 0.30f));
             Collider stripCollider = strip.GetComponent<Collider>();
             if (stripCollider != null) Object.Destroy(stripCollider);
 
-            Part(root.transform, PrimitiveType.Cylinder, new Vector3(-3.9f, 1.30f, 0f), new Vector3(0.22f, 1.30f, 0.22f), postColor);
-            Part(root.transform, PrimitiveType.Cylinder, new Vector3(3.9f, 1.30f, 0f), new Vector3(0.22f, 1.30f, 0.22f), postColor);
-            Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.55f, 0f), new Vector3(8.1f, 0.22f, 0.26f), capColor);
-            Part(root.transform, PrimitiveType.Cube, new Vector3(-3.9f, 2.70f, 0f), new Vector3(0.32f, 0.18f, 0.32f), capColor);
-            Part(root.transform, PrimitiveType.Cube, new Vector3(3.9f, 2.70f, 0f), new Vector3(0.32f, 0.18f, 0.32f), capColor);
+            Part(root.transform, PrimitiveType.Cylinder, new Vector3(-postX, 1.30f, 0f), new Vector3(0.22f, 1.30f, 0.22f), postColor);
+            Part(root.transform, PrimitiveType.Cylinder, new Vector3(postX, 1.30f, 0f), new Vector3(0.22f, 1.30f, 0.22f), postColor);
+            Part(root.transform, PrimitiveType.Cube, new Vector3(0f, 2.55f, 0f), new Vector3(span + 0.7f, 0.22f, 0.26f), capColor);
+            Part(root.transform, PrimitiveType.Cube, new Vector3(-postX, 2.70f, 0f), new Vector3(0.32f, 0.18f, 0.32f), capColor);
+            Part(root.transform, PrimitiveType.Cube, new Vector3(postX, 2.70f, 0f), new Vector3(0.32f, 0.18f, 0.32f), capColor);
 
             CheckpointGate gate = root.AddComponent<CheckpointGate>();
             gate._strip = strip.GetComponent<Renderer>();
-            gate.Configure(gateIndex, offsetZ);
+            gate.Configure(gateIndex, width, offset);
             return gate;
         }
 

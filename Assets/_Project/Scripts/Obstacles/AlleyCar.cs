@@ -7,14 +7,15 @@ namespace Velo.StumbleHome.Obstacles
     /// <summary>
     /// 횡단보도 차도를 좌우로 가로지르는 차량. 신호가 빨간불일 때 끊임없이 지나간다.
     /// 치면 큰 충격량으로 날아가 넘어지고, 화면에 사유가 뜬다(즉사가 아니라 리스폰으로 이어진다).
+    /// 스폰할 때 받은 방향(transform.forward)으로만 달리므로 어느 방향으로 꺾인 차도에서도
+    /// 차체가 차로를 따라가고, 충돌 판정도 차체 로컬 좌표로 계산한다.
     /// </summary>
     public sealed class AlleyCar : MonoBehaviour
     {
         [Header("주행")]
-        [Tooltip("+1이면 +x, -1이면 -x 방향으로 달린다.")]
-        [SerializeField] private float direction = 1f;
         [SerializeField, Min(1f)] private float speed = 14f;
-        [SerializeField] private float despawnX = 30f;
+        [Tooltip("스폰 지점에서 이 거리만큼 달리면 사라진다.")]
+        [SerializeField, Min(1f)] private float travelDistance = 60f;
 
         [Header("충돌")]
         [SerializeField, Min(1f)] private float launchForce = 26f;
@@ -22,15 +23,15 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField, Min(0f)] private float sideScatter = 3.5f;
         [SerializeField, Min(0.2f)] private float hitCooldown = 1.2f;
 
+        private float _travelled;
         private float _cooldown;
         private DrunkPlayerController _player;
 
-        public void Configure(float moveDirection, float moveSpeed, float despawn)
+        public void Configure(float moveSpeed, float distance)
         {
-            direction = moveDirection >= 0f ? 1f : -1f;
             speed = Mathf.Max(1f, moveSpeed);
-            despawnX = despawn;
-            transform.rotation = Quaternion.LookRotation(new Vector3(direction, 0f, 0f), Vector3.up);
+            travelDistance = Mathf.Max(1f, distance);
+            _travelled = 0f;
         }
 
         private void Update()
@@ -38,12 +39,13 @@ namespace Velo.StumbleHome.Obstacles
             float dt = Time.deltaTime;
             if (_cooldown > 0f) _cooldown -= dt;
 
-            transform.position += new Vector3(direction, 0f, 0f) * (speed * dt);
+            float step = speed * dt;
+            transform.position += transform.forward * step;
+            _travelled += step;
 
             CheckPlayerHit();
 
-            bool passed = direction > 0f ? transform.position.x >= despawnX : transform.position.x <= despawnX;
-            if (passed) Destroy(gameObject);
+            if (_travelled >= travelDistance) Destroy(gameObject);
         }
 
         private void CheckPlayerHit()
@@ -55,21 +57,25 @@ namespace Velo.StumbleHome.Obstacles
             // 이미 나가떨어진 사람을 다시 치면 핀볼처럼 튕겨 나가므로 한 번만 충격을 준다.
             if (_player.IsFalling || _player.CurrentState == DrunkPlayerController.MotionState.Stunned) return;
 
-            Vector3 to = _player.BodyPosition - transform.position;
-            if (Mathf.Abs(to.z) > 2.1f || Mathf.Abs(to.y) > 1.9f) return;
-            if (Mathf.Abs(to.x) > 2.9f) return;
+            Vector3 local = transform.InverseTransformPoint(_player.BodyPosition);
+            if (Mathf.Abs(local.z) > 2.6f) return;
+            if (Mathf.Abs(local.x) > 1.7f) return;
+            if (Mathf.Abs(local.y) > 1.9f) return;
 
             _cooldown = hitCooldown;
 
-            Vector3 impulse = new Vector3(direction * launchForce, upwardForce, Random.Range(-sideScatter, sideScatter));
+            Vector3 impulse = transform.forward * launchForce
+                + transform.right * Random.Range(-sideScatter, sideScatter)
+                + Vector3.up * upwardForce;
             _player.ApplyImpactKnockback(impulse, "Hit by a car!");
         }
 
-        public static AlleyCar Create(Transform parent, float startX, float z, float direction, float speed, float despawnX)
+        public static AlleyCar Create(Transform parent, Vector3 position, Vector3 forward, float speed, float travelDistance)
         {
             GameObject root = new GameObject("Car");
             root.transform.SetParent(parent, false);
-            root.transform.position = new Vector3(startX, 0f, z);
+            root.transform.position = position;
+            root.transform.rotation = Quaternion.LookRotation(forward.sqrMagnitude < 0.0001f ? Vector3.forward : forward.normalized, Vector3.up);
 
             Color bodyColor = Random.value < 0.5f
                 ? new Color(0.20f, 0.24f, 0.33f)
@@ -94,7 +100,7 @@ namespace Velo.StumbleHome.Obstacles
             Part(root.transform, PrimitiveType.Cylinder, new Vector3(0.92f, 0.34f, -1.42f), new Vector3(0.68f, 0.12f, 0.68f), dark, Quaternion.Euler(0f, 0f, 90f));
 
             AlleyCar car = root.AddComponent<AlleyCar>();
-            car.Configure(direction, speed, despawnX);
+            car.Configure(speed, travelDistance);
             return car;
         }
 

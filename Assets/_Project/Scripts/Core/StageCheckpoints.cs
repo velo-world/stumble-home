@@ -8,6 +8,8 @@ namespace Velo.StumbleHome.Core
     /// <summary>
     /// 플레이어가 체크포인트 게이트를 지나갈 때마다 부활 지점을 갱신한다.
     /// 차에 치여 날아가거나 넘어져 맵 밖으로 떨어져도 마지막 체크포인트에서 다시 일어난다.
+    /// 판정은 z 좌표가 아니라 각 게이트가 향한 방향(CheckpointGate.HasPassed)으로 하므로
+    /// 코스가 90도로 꺾이거나 대각선으로 꺾여도 순서대로 통과된다.
     /// </summary>
     public sealed class StageCheckpoints : MonoBehaviour
     {
@@ -36,7 +38,7 @@ namespace Velo.StumbleHome.Core
         {
             if (player == null || _gates == null) return;
 
-            float z = player.BodyPosition.z;
+            Vector3 body = player.BodyPosition;
             while (_reached < _gates.Length)
             {
                 CheckpointGate gate = _gates[_reached];
@@ -46,7 +48,7 @@ namespace Velo.StumbleHome.Core
                     continue;
                 }
 
-                if (z < gate.Z) break;
+                if (!gate.HasPassed(body)) break;
 
                 gate.Activate();
                 player.SetCheckpoint(gate.SpawnPoint);

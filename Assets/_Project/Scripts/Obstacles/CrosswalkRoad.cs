@@ -8,6 +8,8 @@ namespace Velo.StumbleHome.Obstacles
     /// 초록불 8초 → 점멸 경고 2초 → 빨간불 10초를 반복하며,
     /// 빨간불(과 점멸이 끝난 뒤)에는 차로에서 차량이 연속으로 쏟아진다.
     /// 초록불에는 새 차를 내보내지 않아 건널 수 있는 틈이 생긴다.
+    /// 차도는 원점(건너기 시작하는 쪽)과 진행 방향(건너는 방향)을 받아 통째로 회전하므로,
+    /// 꺾인 코스 어디에 놓아도 차량이 차도의 로컬 좌우 축(transform.right)으로 지나간다.
     /// </summary>
     public sealed class CrosswalkRoad : MonoBehaviour
     {
@@ -26,23 +28,25 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField] private float phaseOffset;
 
         [Header("차도 범위")]
-        [SerializeField] private float roadStartZ = 75f;
-        [SerializeField] private float roadEndZ = 95f;
-        [Tooltip("차로별 z 위치. 짝수 인덱스는 +x, 홀수 인덱스는 -x 방향으로 달린다.")]
-        [SerializeField] private float[] laneZ = { 80f, 90f };
+        [Tooltip("건너는 폭(m). 이 거리만큼 진행 방향으로 걸어야 반대편에 닿는다.")]
+        [SerializeField, Min(2f)] private float crossingWidth = 12f;
+        [Tooltip("차도가 뻗은 길이(m). 차량은 이 축(로컬 x)으로 달린다.")]
+        [SerializeField, Min(8f)] private float roadSpan = 90f;
+        [Tooltip("차로 위치. 건너는 방향 기준 옆 오프셋이며, 0보다 작으면 로컬 +x, 크면 -x로 달린다.")]
+        [SerializeField] private float[] laneOffsets = { -1.75f, 1.75f };
 
         [Header("차량")]
         [SerializeField, Min(1f)] private float minCarSpeed = 12f;
         [SerializeField, Min(1f)] private float maxCarSpeed = 20f;
         [SerializeField, Min(0.05f)] private float minSpawnGap = 0.35f;
         [SerializeField, Min(0.05f)] private float maxSpawnGap = 0.9f;
-        [Tooltip("차량이 나타나 사라지는 x 좌표(노면 폭의 절반).")]
-        [SerializeField, Min(1f)] private float carSpawnX = 30f;
         [SerializeField, Min(1f)] private float maxActiveCars = 26f;
+        [Tooltip("차량이 나타나 사라지는 차도 끝 여유(m).")]
+        [SerializeField, Min(1f)] private float edgeMargin = 6f;
 
         [Header("신호등 모양")]
         [SerializeField, Min(0.5f)] private float lampHeight = 3.1f;
-        [SerializeField] private float lampX = 5.6f;
+        [SerializeField] private float lampSideOffset = 5.6f;
 
         private static Material _redOn;
         private static Material _greenOn;
@@ -61,6 +65,7 @@ namespace Velo.StumbleHome.Obstacles
 
         public SignalState State => _state;
         public float CycleLength => greenSeconds + warningSeconds + redSeconds;
+        public float CrossingWidth => crossingWidth;
 
         /// <summary>다음 초록불까지 남은 시간(초).</summary>
         public float TimeUntilWalk
@@ -73,12 +78,20 @@ namespace Velo.StumbleHome.Obstacles
             }
         }
 
-        public void Configure(float zStart, float zEnd, float[] lanes, float phase)
+        /// <summary>
+        /// 차도를 배치한다. origin은 건너기 시작하는 쪽 지면, forward는 건너는 방향이다.
+        /// lanes는 차로 중심에서의 오프셋(로컬 z)이며, 0보다 작으면 로컬 +x, 크면 -x로 달린다.
+        /// </summary>
+        public void Configure(Vector3 origin, Vector3 forward, float crossWidth, float span, float[] lanes, float phase)
         {
-            roadStartZ = Mathf.Min(zStart, zEnd);
-            roadEndZ = Mathf.Max(zStart, zEnd);
-            if (lanes != null && lanes.Length > 0) laneZ = lanes;
+            crossingWidth = Mathf.Max(2f, crossWidth);
+            roadSpan = Mathf.Max(8f, span);
+            if (lanes != null && lanes.Length > 0) laneOffsets = lanes;
             phaseOffset = phase;
+
+            Vector3 flat = new Vector3(forward.x, 0f, forward.z);
+            transform.position = origin;
+            transform.rotation = Quaternion.LookRotation(flat.sqrMagnitude < 0.0001f ? Vector3.forward : flat.normalized, Vector3.up);
         }
 
         /// <summary>차량 밀도와 속도를 바꾼다. 더 큰 교차로는 더 세게 설정한다.</summary>
@@ -94,6 +107,7 @@ namespace Velo.StumbleHome.Obstacles
         private void Start()
         {
             BuildSignalLamps();
+
             GameObject carRoot = new GameObject("Cars");
             carRoot.transform.SetParent(transform, false);
             _carRoot = carRoot.transform;
@@ -151,14 +165,20 @@ namespace Velo.StumbleHome.Obstacles
 
             int active = _carRoot != null ? _carRoot.childCount : 0;
             if (active >= Mathf.RoundToInt(maxActiveCars)) return;
-            if (laneZ == null || laneZ.Length == 0) return;
+            if (laneOffsets == null || laneOffsets.Length == 0) return;
 
-            int laneIndex = Random.Range(0, laneZ.Length);
-            float z = laneZ[laneIndex];
-            float dir = laneIndex % 2 == 0 ? 1f : -1f;
+            int laneIndex = Random.Range(0, laneOffsets.Length);
+            float lane = laneOffsets[laneIndex];
+            float direction = lane <= 0f ? 1f : -1f;
             float speed = Random.Range(minCarSpeed, maxCarSpeed);
 
-            AlleyCar.Create(_carRoot, -carSpawnX * dir, z, dir, speed, carSpawnX * dir);
+            float travel = roadSpan + edgeMargin * 2f;
+            float laneZ = crossingWidth * 0.5f + lane;
+            Vector3 localPosition = new Vector3(-direction * (roadSpan * 0.5f + edgeMargin), 0f, laneZ);
+            Vector3 worldPosition = transform.TransformPoint(localPosition);
+            Vector3 worldForward = transform.TransformDirection(new Vector3(direction, 0f, 0f));
+
+            AlleyCar.Create(_carRoot, worldPosition, worldForward, speed, travel);
         }
 
         private void ApplyLampMaterials()
@@ -189,16 +209,20 @@ namespace Velo.StumbleHome.Obstacles
             _redLamps = new Renderer[2];
             _greenLamps = new Renderer[2];
 
-            BuildOneSignal($"{roadStartZ:0}_Near", new Vector3(lampX, 0f, roadStartZ - 1.4f), 180f, 0);
-            BuildOneSignal($"{roadEndZ:0}_Far", new Vector3(-lampX, 0f, roadEndZ + 1.4f), 0f, 1);
+            float nearZ = -1.4f;
+            float farZ = crossingWidth + 1.4f;
+
+            BuildOneSignal("Near", new Vector3(lampSideOffset, 0f, nearZ), 180f, 0);
+            BuildOneSignal("Far", new Vector3(-lampSideOffset, 0f, farZ), 0f, 1);
         }
 
-        private void BuildOneSignal(string suffix, Vector3 basePosition, float yaw, int slot)
+        private void BuildOneSignal(string suffix, Vector3 localBase, float yaw, int slot)
         {
             GameObject post = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             post.name = $"SignalPost_{suffix}";
             post.transform.SetParent(transform, false);
-            post.transform.position = basePosition + new Vector3(0f, lampHeight * 0.5f, 0f);
+            post.transform.localPosition = localBase + new Vector3(0f, lampHeight * 0.5f, 0f);
+            post.transform.localRotation = Quaternion.identity;
             post.transform.localScale = new Vector3(0.18f, lampHeight * 0.5f, 0.18f);
             Renderer postRenderer = post.GetComponent<Renderer>();
             if (postRenderer != null) postRenderer.sharedMaterial = PrototypeMaterials.Get("signal_post", new Color(0.22f, 0.23f, 0.25f));
@@ -206,23 +230,24 @@ namespace Velo.StumbleHome.Obstacles
             GameObject housing = GameObject.CreatePrimitive(PrimitiveType.Cube);
             housing.name = $"SignalBox_{suffix}";
             housing.transform.SetParent(transform, false);
-            housing.transform.position = basePosition + new Vector3(0f, lampHeight + 0.35f, 0f);
+            housing.transform.localPosition = localBase + new Vector3(0f, lampHeight + 0.35f, 0f);
+            housing.transform.localRotation = Quaternion.identity;
             housing.transform.localScale = new Vector3(0.62f, 1.05f, 0.34f);
             Renderer housingRenderer = housing.GetComponent<Renderer>();
             if (housingRenderer != null) housingRenderer.sharedMaterial = PrototypeMaterials.Get("signal_housing", new Color(0.10f, 0.10f, 0.12f));
 
             Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
-            _redLamps[slot] = BuildLamp(suffix + "_Red", basePosition + new Vector3(0f, lampHeight + 0.65f, 0f), facing);
-            _greenLamps[slot] = BuildLamp(suffix + "_Green", basePosition + new Vector3(0f, lampHeight + 0.08f, 0f), facing);
+            _redLamps[slot] = BuildLamp(suffix + "_Red", localBase + new Vector3(0f, lampHeight + 0.65f, 0f), facing);
+            _greenLamps[slot] = BuildLamp(suffix + "_Green", localBase + new Vector3(0f, lampHeight + 0.08f, 0f), facing);
         }
 
-        private Renderer BuildLamp(string name, Vector3 position, Quaternion facing)
+        private Renderer BuildLamp(string name, Vector3 localPosition, Quaternion facing)
         {
             GameObject lamp = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             lamp.name = $"SignalLamp_{name}";
             lamp.transform.SetParent(transform, false);
-            lamp.transform.position = position + facing * new Vector3(0f, 0f, 0.22f);
-            lamp.transform.rotation = facing * Quaternion.Euler(90f, 0f, 0f);
+            lamp.transform.localPosition = localPosition + facing * new Vector3(0f, 0f, 0.22f);
+            lamp.transform.localRotation = facing * Quaternion.Euler(90f, 0f, 0f);
             lamp.transform.localScale = new Vector3(0.52f, 0.05f, 0.52f);
 
             Collider collider = lamp.GetComponent<Collider>();

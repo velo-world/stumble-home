@@ -60,8 +60,8 @@ namespace Velo.StumbleHome.Obstacles
         private float _scanPhase;
         private float _baseYaw;
         private Vector3 _patrolOrigin;
-        private float _patrolMinZ;
-        private float _patrolMaxZ;
+        private Vector3 _patrolAxis = Vector3.forward;
+        private float _patrolOffset;
         private float _patrolDir = 1f;
         private bool _alertedTracked;
 
@@ -71,10 +71,15 @@ namespace Velo.StumbleHome.Obstacles
             s_alerted = 0;
         }
 
+        /// <summary>
+        /// 순찰 거리와 바라보는 방향을 정한다. 순찰은 이 방향 축(_patrolAxis)을 따라 왕복하므로
+        /// 90도로 꺾인 골목에서도 길을 벗어나지 않는다.
+        /// </summary>
         public void Configure(float patrolLength, bool guardCorner, float facingYaw)
         {
             patrolDistance = guardCorner ? 0f : Mathf.Max(0f, patrolLength);
             transform.rotation = Quaternion.Euler(0f, facingYaw, 0f);
+            _patrolAxis = Quaternion.Euler(0f, facingYaw, 0f) * Vector3.forward;
         }
 
         private void Awake()
@@ -90,8 +95,9 @@ namespace Velo.StumbleHome.Obstacles
         {
             _patrolOrigin = transform.position;
             _baseYaw = transform.eulerAngles.y;
-            _patrolMinZ = _patrolOrigin.z - patrolDistance * 0.5f;
-            _patrolMaxZ = _patrolOrigin.z + patrolDistance * 0.5f;
+            _patrolAxis = Quaternion.Euler(0f, _baseYaw, 0f) * Vector3.forward;
+            _patrolOffset = 0f;
+            _patrolDir = 1f;
             _player = Object.FindFirstObjectByType<DrunkPlayerController>();
         }
 
@@ -145,24 +151,24 @@ namespace Velo.StumbleHome.Obstacles
                 return;
             }
 
-            Vector3 position = transform.position;
-            position.z += _patrolDir * patrolSpeed * dt;
+            float half = patrolDistance * 0.5f;
+            _patrolOffset += _patrolDir * patrolSpeed * dt;
 
-            if (position.z >= _patrolMaxZ)
+            if (_patrolOffset >= half)
             {
-                position.z = _patrolMaxZ;
+                _patrolOffset = half;
                 _patrolDir = -1f;
                 _pauseTimer = patrolPause;
             }
-            else if (position.z <= _patrolMinZ)
+            else if (_patrolOffset <= -half)
             {
-                position.z = _patrolMinZ;
+                _patrolOffset = -half;
                 _patrolDir = 1f;
                 _pauseTimer = patrolPause;
             }
 
-            transform.position = position;
-            Quaternion facing = Quaternion.LookRotation(new Vector3(0f, 0f, _patrolDir), Vector3.up);
+            transform.position = _patrolOrigin + _patrolAxis * _patrolOffset;
+            Quaternion facing = Quaternion.LookRotation(_patrolAxis * _patrolDir, Vector3.up);
             transform.rotation = Quaternion.Slerp(transform.rotation, facing, 1f - Mathf.Exp(-7f * dt));
         }
 
