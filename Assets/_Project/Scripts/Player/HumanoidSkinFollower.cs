@@ -218,6 +218,27 @@ namespace Velo.StumbleHome.Player
             if (_lowerLegR != null && srcKneeR != null) _lowerLegROffset = Quaternion.Inverse(srcKneeR.rotation) * _lowerLegR.rotation;
 
             _hipsLocalPosToPelvis = new Vector3(0f, 0.06f, 0f);
+
+            // 소주병은 구형 팔꿈치 대신 실제 Humanoid 오른손 본에 붙여 둥둥 뜨지 않게 한다.
+            Transform rightHand = _animator.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform soju = srcElbowR != null ? srcElbowR.Find("SojuBottle") : null;
+            if (soju != null)
+            {
+                if (rightHand != null)
+                {
+                    float invScale = transform.localScale.x > 0.001f ? 1f / transform.localScale.x : 1f;
+                    soju.SetParent(rightHand, false);
+                    soju.localPosition = new Vector3(0f, 0.04f, 0.03f) * invScale;
+                    soju.localRotation = Quaternion.Euler(80f, 0f, -10f);
+                    soju.localScale = new Vector3(0.09f, 0.15f, 0.09f) * invScale;
+                }
+                else
+                {
+                    Renderer[] sojuRenderers = soju.GetComponentsInChildren<Renderer>();
+                    for (int i = 0; i < sojuRenderers.Length; i++) sojuRenderers[i].enabled = false;
+                }
+            }
+
             _ready = true;
         }
 

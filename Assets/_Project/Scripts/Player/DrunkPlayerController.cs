@@ -133,8 +133,8 @@ namespace Velo.StumbleHome.Player
         [Tooltip("한쪽 팔로 상대 목을 감아 잡고 다리를 걸어 넘어뜨린다. Q.")]
         [SerializeField, Min(0f)] private float wasaBariCooldown = 6f;
         [Tooltip("상대 목을 잡을 수 있는 거리(m).")]
-        [SerializeField, Min(0f)] private float wasaBariRange = 1.5f;
-        [SerializeField, Min(0f)] private float wasaBariRadius = 0.55f;
+        [SerializeField, Min(0f)] private float wasaBariRange = 2.2f;
+        [SerializeField, Min(0f)] private float wasaBariRadius = 0.85f;
         [Tooltip("목을 감아 잡아당기는 힘. 상대는 발이 걸려 뒤로 쓰러진다.")]
         [SerializeField, Min(0f)] private float wasaBariPullForce = 11f;
         [SerializeField, Min(0f)] private float wasaBariLiftForce = 2.4f;
@@ -703,7 +703,38 @@ namespace Velo.StumbleHome.Player
                 ApplyGravityAndMove(dt);
             }
 
-            if (_stateTimer >= fallDuration) BeginGetUp();
+            if (_stateTimer >= fallDuration && HasFallGetUpInput()) BeginGetUp();
+        }
+
+        private bool HasFallGetUpInput()
+        {
+            if (_useExternalInput)
+            {
+                bool any = Mathf.Abs(_extMove) > 0.1f
+                    || Mathf.Abs(_extStrafe) > 0.1f
+                    || _extSprint
+                    || _extJump
+                    || _extPunch
+                    || _extKick
+                    || _extWasaBari
+                    || _extLiftPressed;
+                _extJump = false;
+                _extPunch = false;
+                _extKick = false;
+                _extThrowUp = false;
+                _extWasaBari = false;
+                _extLiftPressed = false;
+                return any;
+            }
+
+            return Mathf.Abs(StumbleInput.MoveAxis) > 0.1f
+                || Mathf.Abs(StumbleInput.CounterAxis) > 0.1f
+                || StumbleInput.SprintHeld
+                || StumbleInput.JumpPressed
+                || StumbleInput.PunchPressed
+                || StumbleInput.KickPressed
+                || StumbleInput.WasaBariPressed
+                || StumbleInput.LiftPressed;
         }
 
         private void BeginGetUp()
@@ -1110,7 +1141,7 @@ namespace Velo.StumbleHome.Player
             // 판정은 동작 중반(목을 감고 다리를 건 뒤)에 들어간다 — 잡히고 나서 걸려 넘어지는 순서가 보이게.
             _wasaBariTarget = FindKnockdownTarget(out Vector3 neckPoint);
             _wasaBariNeckPoint = neckPoint;
-            _wasaBariImpactPending = _wasaBariTarget != null;
+            _wasaBariImpactPending = true;
             _wasaBariPullPending = true;
             _wasaBariDragTarget = null;
             _wasaBariDragRemaining = 0f;
@@ -1131,7 +1162,12 @@ namespace Velo.StumbleHome.Player
 
             IKnockdownable target = _wasaBariTarget;
             _wasaBariTarget = null;
-            if (target is MonoBehaviour targetBehaviour && targetBehaviour == null) return;
+            if (target is MonoBehaviour targetBehaviour && targetBehaviour == null) target = null;
+            if (target == null)
+            {
+                target = FindKnockdownTarget(out Vector3 freshNeck);
+                if (target != null) _wasaBariNeckPoint = freshNeck;
+            }
             if (target == null) return;
 
             Vector3 neckPoint = _wasaBariNeckPoint;
@@ -1190,7 +1226,7 @@ namespace Velo.StumbleHome.Player
                 flat.y = 0f;
                 float distance = flat.magnitude;
                 if (distance > wasaBariRange) continue;
-                if (flat.sqrMagnitude > 0.0001f && Vector3.Dot(flat.normalized, BodyForward) < 0.15f) continue;
+                if (flat.sqrMagnitude > 0.0001f && Vector3.Dot(flat.normalized, BodyForward) < -0.1f) continue;
 
                 if (distance < bestDistance)
                 {
