@@ -77,7 +77,6 @@ namespace Velo.StumbleHome.Core
         private readonly List<CourseSegment> _roads = new List<CourseSegment>();
         private System.Random _rng = new System.Random(20261208);
         private int _groundIndex;
-        private int _realtimeLights;
 
         // 코스 구간 (메인 경로)
         private CourseSegment _a1, _a2, _a3, _roadB, _b1, _roadD, _b2;
@@ -144,7 +143,20 @@ namespace Velo.StumbleHome.Core
                 CreateHud(player);
             });
 
-            Debug.Log($"[STUMBLE HOME] 7분(420초) 800m 밤골목 스테이지 준비 완료. 구간 {_path.Count}개, 실시간 라이트 {_realtimeLights}개. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
+            Debug.Log($"[STUMBLE HOME] 7분(420초) 800m 밤골목 스테이지 준비 완료. 구간 {_path.Count}개, 실시간 라이트 {CountRealtimeLights()}개. 좌상단에서 Host / Join / Solo를 선택하세요.", this);
+        }
+
+        /// <summary>달빛(디렉셔널)을 빼고 실제로 켜진 조명 수를 센다. 조명 예산(28개) 확인용.</summary>
+        private static int CountRealtimeLights()
+        {
+            int count = 0;
+            Light[] lights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            for (int i = 0; i < lights.Length; i++)
+            {
+                if (lights[i].type != LightType.Directional) count++;
+            }
+
+            return count;
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -830,7 +842,6 @@ namespace Velo.StumbleHome.Core
             float yaw = Mathf.Atan2(armDirection.x, armDirection.z) * Mathf.Rad2Deg;
 
             GameObject lamp = PrototypeProps.StreetLamp(_world, position, yaw, withLight, 3.9f, out _);
-            if (withLight) _realtimeLights++;
 
             CapsuleCollider collider = lamp.AddComponent<CapsuleCollider>();
             collider.center = new Vector3(0f, 1.95f, 0f);
@@ -1179,7 +1190,6 @@ namespace Velo.StumbleHome.Core
             light.intensity = intensity;
             light.range = range;
             light.shadows = LightShadows.None;
-            _realtimeLights++;
             return light;
         }
 
