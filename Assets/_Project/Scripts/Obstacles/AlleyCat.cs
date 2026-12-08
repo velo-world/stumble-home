@@ -43,13 +43,13 @@ namespace Velo.StumbleHome.Obstacles
             _audio.SetSpatialBlend(1f);
         }
 
-        public void OnPunched(Vector3 impulse, GameObject attacker)
+        public void ReceivePunch(Vector3 impulse, Vector3 hitPoint, GameObject source, float amount)
         {
             if (_state == CatState.Fleeing) return;
 
-            if (attacker != null)
+            if (source != null)
             {
-                DrunkPlayerController ctrl = attacker.GetComponent<DrunkPlayerController>();
+                DrunkPlayerController ctrl = source.GetComponent<DrunkPlayerController>();
                 if (ctrl != null) _player = ctrl;
             }
 
