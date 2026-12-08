@@ -34,8 +34,14 @@ namespace Velo.StumbleHome.Player
 
         [Header("이동")]
         [SerializeField, Min(0f)] private float walkSpeed = 5.6f;
-        [SerializeField, Min(0f)] private float sprintMultiplier = 1.65f;
+        [SerializeField, Min(0f)] private float sprintMultiplier = 1.95f;
         [SerializeField, Min(0.1f)] private float acceleration = 14f;
+        [Tooltip("달리기로 몰아칠 때의 가속도. 걷기보다훨씬 민첩하게 툭 튀어나간다.")]
+        [SerializeField, Min(0.1f)] private float sprintAcceleration = 32f;
+        [Tooltip("Shift를 누른 뒤 최고 속도까지 차오르는 속도(초당 비율).")]
+        [SerializeField, Min(0.1f)] private float sprintRampSpeed = 3.6f;
+        [Tooltip("질주 중 일정 박자로 탁탁 튀어나가는 추진력 변동 폭.")]
+        [SerializeField, Range(0f, 0.6f)] private float sprintSurge = 0.24f;
         [SerializeField, Min(0f)] private float turnSpeed = 360f;
         [SerializeField, Min(1f)] private float jumpVelocity = 5.8f;
         [SerializeField] private float gravity = -22f;
@@ -140,6 +146,7 @@ namespace Velo.StumbleHome.Player
         private float _extMove;
         private float _extStrafe;
         private bool _extSprint;
+        private float _sprintRamp;
         private bool _extCenter;
         private bool _extGrab;
         private bool _extPunch;
@@ -346,6 +353,9 @@ namespace Velo.StumbleHome.Player
             float strafeAxis = vulnerable ? 0f : rawStrafe;
             bool sprinting = !vulnerable && rawSprint && (Mathf.Abs(moveAxis) > 0.1f || Mathf.Abs(strafeAxis) > 0.1f);
 
+            // 달리기는 누르자마자 툭 튀어나가지 않고 짧게 몰아쳐 차오른다(휘청→질주).
+            _sprintRamp = Mathf.MoveTowards(_sprintRamp, sprinting ? 1f : 0f, (sprinting ? sprintRampSpeed : sprintRampSpeed * 1.6f) * dt);
+
             // 1) 중심 흐트러짐 — 계속 걸어야 안 넘어진다.
             float noise = Mathf.PerlinNoise(Time.time * swaySpeed, 0.37f) * 2f - 1f;
             float drift = noise * driftSpeed * stagger;
@@ -390,7 +400,13 @@ namespace Velo.StumbleHome.Player
             }
 
             // 4) 이동 — WASD는 카메라 기준으로 전후좌우 방향 전환·이동, 쏠림은 옆으로 밀린다.
-            float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
+            float speed = walkSpeed * Mathf.Lerp(1f, sprintMultiplier, _sprintRamp);
+            // 질주 중에는 일정 박자로 추진력이 탁탁 실려 비틀거리면서도 앞으로 쏟아진다.
+            if (_sprintRamp > 0.01f)
+            {
+                float surgePhase = Mathf.Sin(Time.time * 5.2f + _stumbleSeed);
+                speed *= 1f + Mathf.Max(0f, surgePhase) * sprintSurge * _sprintRamp;
+            }
             if (drunkMeter != null) speed *= drunkMeter.MoveSpeedMultiplier;
             if (grabbing) speed *= 0.4f;
 
@@ -420,15 +436,17 @@ namespace Velo.StumbleHome.Player
                 }
             }
 
+            float moveAccel = Mathf.Lerp(acceleration, sprintAcceleration, _sprintRamp);
+
             Vector3 face = new Vector3(moveDir.x, 0f, moveDir.z);
             if (visual != null && visual.IsActiveRagdollMode)
             {
-                visual.SetActiveControl(targetVelocity, face.sqrMagnitude > 0.02f ? face.normalized : BodyForward, Mathf.Lerp(1f, 0.62f, SwayScale * 0.5f), acceleration * 2.2f);
+                visual.SetActiveControl(targetVelocity, face.sqrMagnitude > 0.02f ? face.normalized : BodyForward, Mathf.Lerp(1f, 0.62f, SwayScale * 0.5f), moveAccel * 2.2f);
                 _horizontalVelocity = visual.RagdollVelocity;
             }
             else
             {
-                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, targetVelocity, 1f - Mathf.Exp(-acceleration * dt));
+                _horizontalVelocity = Vector3.Lerp(_horizontalVelocity, targetVelocity, 1f - Mathf.Exp(-moveAccel * dt));
                 Vector3 velFace = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z);
                 if (velFace.sqrMagnitude > 0.02f)
                 {
@@ -915,8 +933,9 @@ namespace Velo.StumbleHome.Player
             visual.Balance = _balance;
             visual.FallBlend = fallBlend;
             visual.IsGettingUp = _state == MotionState.GettingUp;
+            visual.SprintAmount = _sprintRamp;
             visual.Locomotion = _state == MotionState.Walking
-                ? new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * sprintMultiplier)
+                ? new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude / Mathf.Max(0.01f, walkSpeed * Mathf.Lerp(1f, sprintMultiplier, _sprintRamp))
                 : 0f;
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
             visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
