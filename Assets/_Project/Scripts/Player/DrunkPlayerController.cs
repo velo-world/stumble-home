@@ -99,8 +99,6 @@ namespace Velo.StumbleHome.Player
         [Header("넘어짐")]
         [SerializeField, Min(0.1f)] private float fallDuration = 1.6f;
         [SerializeField, Min(0.05f)] private float getUpDuration = 0.6f;
-        [Tooltip("기어가기 속도 배율.")]
-        [SerializeField, Range(0.1f, 1f)] private float crawlSpeedFactor = 0.4f;
 
         [Tooltip("Play 시작 직후 넘어지지 않고 버티는 유예 시간(초). 이후 정지 판정은 idleFallDelay를 따른다.")]
         [SerializeField, Min(0f)] private float startGraceSeconds = 2.5f;

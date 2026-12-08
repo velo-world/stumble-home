@@ -881,12 +881,6 @@ namespace Velo.StumbleHome.Player
             _smoothedFall = 0.85f;
         }
 
-        public void CrawlPush(Vector3 worldForce)
-        {
-            if (!_ragdollActive || _pelvisBody == null) return;
-            _pelvisBody.AddForce(worldForce, ForceMode.Acceleration);
-        }
-
         private static GameObject RoundedBoxPart(string name, Transform parent, Vector3 localPosition, Vector3 size, float radius, Color color)
         {
             GameObject part = new GameObject(name);
