@@ -53,6 +53,7 @@
 | `E` | 잡기 | 전봇대·팀원·카트. 붙잡고 있으면 정지해도 안 넘어짐 |
 | `LMB` | 때리기/밀치기 | 친구를 날릴 수 있지만 **원심력 반작용으로 때린 본인도 360도 회전하며 넘어질 수 있음** (쿨다운 5초) |
 | `Q` | 토하기 | 취기 −25, 2~3초 무방비 |
+| `R` | 체크포인트 복귀 | 마지막으로 통과한 체크포인트에서 다시 시작 |
 | `V` | 근접 보이스 | 기본 ON (Phase 2) |
 | `Tab` | 팀 상태 | Phase 2 |
 
@@ -144,20 +145,29 @@ docs/          GDD, 참고 이미지, 셋업 문서
 
 | 파일 | 역할 |
 |---|---|
-| `Core/PrototypeBootstrap.cs` | 런타임 씬 생성기. 빈 씬에서 Play하면 골목·차도·전봇대·현관문·카메라·HUD·플레이어·더미 취객 생성 |
+| `Core/PrototypeBootstrap.cs` | 런타임 씬 생성기. 빈 씬에서 Play하면 5분·약 250m 밤골목 코스(먹자골목 → 횡단보도 → 빌라촌 → 큰 횡단보도 → 오르막)와 카메라·HUD·플레이어·장애물 생성 |
 | `Core/StumbleInput.cs` | Input System / Legacy 양쪽 호환 입력 래퍼 |
-| `Core/GameTimer.cs` | 10분 카운트다운, 경고(60초)·종료 이벤트 |
+| `Core/GameTimer.cs` | 5분 카운트다운, 경고(60초)·종료 이벤트 |
+| `Core/StageCheckpoints.cs` | 체크포인트 통과 감시와 부활 지점 갱신 |
 | `Core/ThirdPersonCamera.cs` | 3인칭 팔로우, 마우스 시점, 취기 카메라 롤, 벽 회피 |
 | `Core/StumbleInterfaces.cs` | `IPunchable`, `IGrabbable` |
 | `Core/PrototypeMaterials.cs` | URP/Built-in 자동 선택 머티리얼 캐시 |
 | `Player/DrunkPlayerController.cs` | 이동·비틀거림·카운터 스티어링·정지 1.5초 넘어짐·기어가기·잡기·때리기 반동 |
 | `Player/DrunkMeter.cs` | BAC, 감소, 토하기, 숙취해소제 버프 |
 | `Player/CharacterVisual.cs` | 프리미티브 조립 2.5등신 캐릭터 + 걷기/휘청/넘어짐 연출 |
-| `Obstacles/PrototypeDummy.cs` | 때리기 테스트용 더미(맞으면 날아가 굴러다니다 일어남) |
+| `Obstacles/PrototypeDummy.cs` | 때리기 테스트용 더미(맞으면 날아가 굴러다니다 일어남, 테이저에 감전됨) |
 | `Obstacles/PrototypePole.cs` | E로 붙잡는 전봇대 |
-| `UI/PrototypeHUD.cs` | IMGUI HUD: BAC 게이지, 남은 시간, 집까지 거리, 조작 안내, 넘어짐 사유 |
+| `Obstacles/AlleyScooter.cs` | 구간을 순환하는 배달 오토바이(방향·차선·속도 랜덤) |
+| `Obstacles/AlleyCat.cs` | 다가가면 발목을 물고 도망가는 길고양이 |
+| `Obstacles/CrosswalkRoad.cs` | 횡단보도 신호등(초록 8초 → 점멸 2초 → 빨강 10초)과 차량 스폰 |
+| `Obstacles/AlleyCar.cs` | 빨간불에 차도를 가로지르는 차량, 충돌 시 큰 충격량 |
+| `Obstacles/AlleyPolice.cs` | 불시 경찰. 접촉·때리기 또는 넘어지는 모습 목격 시 경고 후 테이저건(인간 방패 가능) |
+| `Obstacles/CheckpointGate.cs` | 체크포인트 게이트(통과 시 바닥 띠 점등) |
+| `Obstacles/HomeDoor.cs` | 현관문 도착 판정(귀가 성공) |
+| `UI/PrototypeHUD.cs` | IMGUI HUD: BAC 게이지, 남은 시간, 집까지 거리, 체크포인트, 경찰 경계, 넘어짐 사유 |
 
 - HUD 문구는 폰트 누락(한글 두부)을 피하려고 영문이다. 한글 UI는 uGUI/UI Toolkit + 폰트 에셋으로 출시 단계에서 적용한다.
+- 프로토타입 스테이지는 제한시간 **5분**, 코스 길이 **약 250m**. 구간은 A 먹자골목(0~75m) · B 횡단보도 2차선(75~95m) · C 빌라촌(95~175m) · D 횡단보도 4차선(175~195m) · E 오르막 골목과 현관문(195~250m, 도어락 `z=248`). 체크포인트는 `z=72/100/172/200`이며, 차에 치여 날아가거나 맵 밖으로 떨어지면 마지막 체크포인트에서 다시 일어난다(`R` 즉시 복귀).
 - `PrototypeBootstrap`은 **임시 장치**다. 실제 씬/프리팹을 만들기 시작하는 Phase 2에서 삭제하고, 그때부터는 씬·프리팹을 에셋으로 커밋한다.
 
 ---

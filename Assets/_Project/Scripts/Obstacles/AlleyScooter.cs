@@ -7,6 +7,7 @@ namespace Velo.StumbleHome.Obstacles
     /// <summary>
     /// 골목길을 빠르게 지나가는 배달 오토바이.
     /// 부딪히면 플레이어를 크게 날려 보내거나(기본) 즉사 처리한다.
+    /// 맡은 구간 안에서 방향·차선·속도를 계속 바꿔가며 항시 순환한다.
     /// </summary>
     public sealed class AlleyScooter : MonoBehaviour
     {
@@ -15,8 +16,8 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField, Min(1f)] private float maxSpeed = 14.5f;
         [SerializeField] private float minLaneX = -5.5f;
         [SerializeField] private float maxLaneX = 6.2f;
-        [SerializeField] private float startZ = 76f;
-        [SerializeField] private float endZ = -8f;
+        [SerializeField] private float routeMinZ = -8f;
+        [SerializeField] private float routeMaxZ = 76f;
         [SerializeField, Min(0f)] private float respawnDelay = 0.8f;
 
         [Header("충돌")]
@@ -28,42 +29,46 @@ namespace Velo.StumbleHome.Obstacles
         private float _speed;
         private float _cooldown;
         private float _waitTimer;
-        private Vector3 _travelDir;
+        private Vector3 _travelDir = Vector3.forward;
+        private float _targetZ;
         private DrunkPlayerController _player;
 
-        public void Configure(float zStart, float zEnd, float moveSpeed)
+        /// <summary>순환 구간과 첫 차선·속도를 정한다. 생성 직후 호출한다.</summary>
+        public void ConfigureRoute(float minZ, float maxZ, float laneX, float moveSpeed)
         {
-            startZ = zStart;
-            endZ = zEnd;
-            _speed = moveSpeed;
-            _travelDir = (endZ >= startZ ? Vector3.forward : Vector3.back);
+            routeMinZ = Mathf.Min(minZ, maxZ);
+            routeMaxZ = Mathf.Max(minZ, maxZ);
+            _speed = moveSpeed > 0f ? moveSpeed : Random.Range(minSpeed, maxSpeed);
+            _travelDir = Vector3.forward;
+            _targetZ = routeMaxZ;
+
+            float startZ = Mathf.Lerp(routeMinZ, routeMaxZ, Random.Range(0.15f, 0.85f));
+            transform.position = new Vector3(laneX, transform.position.y, startZ);
             transform.rotation = Quaternion.LookRotation(_travelDir, Vector3.up);
         }
 
         private void Start()
         {
             if (_speed <= 0f) _speed = Random.Range(minSpeed, maxSpeed);
-            if (_travelDir == Vector3.zero)
-            {
-                _travelDir = (endZ >= startZ ? Vector3.forward : Vector3.back);
-                transform.rotation = Quaternion.LookRotation(_travelDir, Vector3.up);
-            }
+            if (_targetZ <= routeMinZ) _targetZ = routeMaxZ;
             _player = Object.FindFirstObjectByType<DrunkPlayerController>();
         }
 
         private void Update()
         {
-            if (_cooldown > 0f) _cooldown -= Time.deltaTime;
+            float dt = Time.deltaTime;
+            if (_cooldown > 0f) _cooldown -= dt;
+
             if (_waitTimer > 0f)
             {
-                _waitTimer -= Time.deltaTime;
+                _waitTimer -= dt;
                 if (_waitTimer <= 0f) RespawnRandom();
                 return;
             }
 
-            transform.position += _travelDir * (_speed * Time.deltaTime);
+            transform.position += _travelDir * (_speed * dt);
 
-            bool passedEnd = _travelDir.z < 0f ? transform.position.z <= endZ : transform.position.z >= endZ;
+            bool passedEnd = _travelDir.z < 0f ? transform.position.z <= _targetZ : transform.position.z >= _targetZ;
             if (passedEnd)
             {
                 _waitTimer = Random.Range(respawnDelay * 0.4f, respawnDelay * 1.6f);
@@ -75,21 +80,24 @@ namespace Velo.StumbleHome.Obstacles
 
         private void RespawnRandom()
         {
-            bool reverse = Random.value < 0.5f;
-            _travelDir = reverse ? Vector3.forward : Vector3.back;
+            if (_player == null) _player = Object.FindFirstObjectByType<DrunkPlayerController>();
+
+            bool forward = Random.value < 0.5f;
+            _travelDir = forward ? Vector3.forward : Vector3.back;
             _speed = Random.Range(minSpeed, maxSpeed);
 
             float laneX = Random.Range(minLaneX, maxLaneX);
-            float spawnZ = reverse ? -8f : 76f;
-            if (_player != null)
-            {
-                // 플레이어 근처 22~32m 앞뒤에서 바로 튀어나오도록 보정
-                float pZ = _player.BodyPosition.z;
-                spawnZ = reverse ? Mathf.Max(-8f, pZ - Random.Range(20f, 30f)) : Mathf.Min(76f, pZ + Random.Range(22f, 34f));
-                endZ = reverse ? 78f : -10f;
-            }
+            float span = Mathf.Max(10f, routeMaxZ - routeMinZ);
+            float anchorZ = _player != null ? _player.BodyPosition.z : (routeMinZ + routeMaxZ) * 0.5f;
 
-            transform.position = new Vector3(laneX, 0f, spawnZ);
+            // 플레이어 뒤쪽(진행 반대편)에서 18~구간 60% 거리만큼 떨어져 나타난다.
+            float gap = Random.Range(18f, span * 0.6f);
+            float spawnZ = forward
+                ? Mathf.Clamp(anchorZ - gap, routeMinZ + 1f, routeMaxZ - 4f)
+                : Mathf.Clamp(anchorZ + gap, routeMinZ + 4f, routeMaxZ - 1f);
+
+            _targetZ = forward ? routeMaxZ : routeMinZ;
+            transform.position = new Vector3(laneX, transform.position.y, spawnZ);
             transform.rotation = Quaternion.LookRotation(_travelDir, Vector3.up);
         }
 
@@ -120,11 +128,11 @@ namespace Velo.StumbleHome.Obstacles
             if (visual != null) visual.AddPelvisImpulse(impulse);
         }
 
-        public static GameObject SpawnVisual(Transform parent, Vector3 position, float zStart, float zEnd, float moveSpeed)
+        public static GameObject SpawnPatrol(Transform parent, float minZ, float maxZ, float laneX, float moveSpeed)
         {
             GameObject root = new GameObject("DeliveryScooter");
             root.transform.SetParent(parent, false);
-            root.transform.position = position;
+            root.transform.position = new Vector3(laneX, 0f, (minZ + maxZ) * 0.5f);
 
             Color bodyRed = new Color(0.84f, 0.16f, 0.16f);
             Color dark = new Color(0.12f, 0.12f, 0.14f);
@@ -145,9 +153,10 @@ namespace Velo.StumbleHome.Obstacles
             spot.intensity = 5.5f;
             spot.range = 14f;
             spot.spotAngle = 48f;
+            spot.shadows = LightShadows.None;
 
             AlleyScooter scooter = root.AddComponent<AlleyScooter>();
-            scooter.Configure(zStart, zEnd, moveSpeed);
+            scooter.ConfigureRoute(minZ, maxZ, laneX, moveSpeed);
             return root;
         }
 
