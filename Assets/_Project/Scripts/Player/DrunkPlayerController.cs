@@ -239,7 +239,6 @@ namespace Velo.StumbleHome.Player
         private float _wasaBariTimer;
         private bool _wasaBariActive;
         private bool _wasaBariClinchPending;
-        private Vector3 _wasaBariClinchPoint;
         private bool _wasaBariImpactPending;
         private bool _wasaBariPullPending;
         private IKnockdownable _wasaBariDragTarget;
