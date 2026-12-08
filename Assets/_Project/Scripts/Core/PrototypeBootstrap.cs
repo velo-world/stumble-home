@@ -207,13 +207,13 @@ namespace Velo.StumbleHome.Core
 
         private static void ConfigureEnvironment()
         {
-            // 소품·가로등이 없어진 틀 단계라, 형태가 읽히도록 달빛과 환경광만 살짝 올린다.
+            // 지형·경사 확인용 블록아웃 단계라 낮처럼 밝고 선명하게 비춘다(나중에 밤거리 조명으로 전환).
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.22f, 0.24f, 0.30f);
+            RenderSettings.ambientLight = new Color(0.68f, 0.72f, 0.78f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.0045f;
-            RenderSettings.fogColor = new Color(0.03f, 0.04f, 0.08f);
+            RenderSettings.fogDensity = 0.0012f;
+            RenderSettings.fogColor = new Color(0.72f, 0.80f, 0.90f);
             RenderSettings.skybox = null;
 
             Light directional = null;
@@ -234,10 +234,10 @@ namespace Velo.StumbleHome.Core
                 directional.type = LightType.Directional;
             }
 
-            directional.color = new Color(0.64f, 0.72f, 1f);
-            directional.intensity = 0.85f;
+            directional.color = new Color(1.0f, 0.96f, 0.88f);
+            directional.intensity = 1.4f;
             directional.shadows = LightShadows.Soft;
-            directional.transform.rotation = Quaternion.Euler(38f, -32f, 0f);
+            directional.transform.rotation = Quaternion.Euler(46f, -32f, 0f);
         }
 
         private Zone ZoneAt(float distance)
@@ -263,26 +263,26 @@ namespace Velo.StumbleHome.Core
             // 1구간 테헤란로1길 50m — 강남역 11번 출구 뒤 먹자골목 입구, 평지 · 폭 7.5m → 우회전
             _s1 = AddRoute(new Vector3(0f, 0f, 0f), Vector3.right, 50f, 7.5f, 0f);
 
-            // 2구간 강남대로100길 68m — 네온 술집 골목, 완만한 오르막 시작 · 폭 7.5m → 좌회전
-            _s2 = AddRoute(_s1.EndPoint, Vector3.back, 68f, 7.5f, 0.6f);
+            // 2구간 강남대로100길 68m — 완만한 오르막 시작 (+2.5m) · 폭 7.5m → 좌회전
+            _s2 = AddRoute(_s1.EndPoint, Vector3.back, 68f, 7.5f, 2.5f);
 
-            // 3구간 봉은사로18길 96m — CGV 뒤 언덕 오르막 시작 · 폭 8m → 우회전
-            _s3 = AddRoute(_s2.EndPoint, Vector3.right, 96f, 8f, 2.6f);
+            // 3구간 봉은사로18길 96m — CGV 뒤 진짜 언덕 오르막 (+9m, 약 9.4% 경사) · 폭 8m → 우회전
+            _s3 = AddRoute(_s2.EndPoint, Vector3.right, 96f, 8f, 11.5f);
 
-            // 4구간 봉은사로6길 199m — 언덕 상권 골목, 가장 긴 구간 · 폭 8m → 우회전
-            _s4 = AddRoute(_s3.EndPoint, Vector3.back, 199f, 8f, 6f);
+            // 4구간 봉은사로6길 199m — 긴 언덕 오르막 (+10.5m) · 폭 8m → 우회전
+            _s4 = AddRoute(_s3.EndPoint, Vector3.back, 199f, 8f, 22.0f);
 
-            // 5구간 강남대로110길 172m — 불빛이 빠지는 전환 골목 · 폭 7.5m → 우회전
-            _s5 = AddRoute(_s4.EndPoint, Vector3.left, 172f, 7.5f, 7.2f);
+            // 5구간 강남대로110길 172m — 완만한 내리막 (-4m) · 폭 7.5m → 우회전
+            _s5 = AddRoute(_s4.EndPoint, Vector3.left, 172f, 7.5f, 18.0f);
 
-            // 6구간 봉은사로24길 99m — 어둑한 원룸·주택 전환 골목 · 폭 6.5m → 좌회전
-            _s6 = AddRoute(_s5.EndPoint, Vector3.forward, 99f, 6.5f, 7.6f);
+            // 6구간 봉은사로24길 99m — 다시 오르막 (+4.5m) · 폭 6.5m → 좌회전
+            _s6 = AddRoute(_s5.EndPoint, Vector3.forward, 99f, 6.5f, 22.5f);
 
-            // 7구간 골목 진입 88m — 좁은 빌라촌 골목 · 폭 6m → 우회전
-            _s7 = AddRoute(_s6.EndPoint, Vector3.left, 88f, 6f, 8.2f);
+            // 7구간 골목 진입 88m — 좁은 빌라촌 오르막 (+5m) · 폭 6m → 우회전
+            _s7 = AddRoute(_s6.EndPoint, Vector3.left, 88f, 6f, 27.5f);
 
-            // 8구간 테헤란로19길 45m — 마지막 빌라촌 골목, 현관문 4개 · 폭 6m
-            _s8 = AddRoute(_s7.EndPoint, Vector3.forward, 45f, 6f, 8.4f);
+            // 8구간 테헤란로19길 45m — 마지막 빌라촌 골목 (+2m), 현관문 4개 · 폭 6m
+            _s8 = AddRoute(_s7.EndPoint, Vector3.forward, 45f, 6f, 29.5f);
 
             if (Mathf.Abs(_path.TotalLength - CourseLength) > 0.5f)
             {
@@ -311,7 +311,6 @@ namespace Velo.StumbleHome.Core
             CreateGround();
             BuildCornerSlabs();
             BuildAlleyWalls();
-            BuildBuildings();
             BuildHomeEntrance();
 
             _gates = CreateCheckpoints();
@@ -810,7 +809,7 @@ namespace Velo.StumbleHome.Core
             }
 
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
+            camera.backgroundColor = new Color(0.66f, 0.78f, 0.90f);
             camera.nearClipPlane = 0.08f;
             camera.farClipPlane = 480f;
             camera.fieldOfView = 62f;
