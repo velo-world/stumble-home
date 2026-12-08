@@ -1,6 +1,11 @@
 using System;
+using System.Threading.Tasks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Services.Authentication;
+using Unity.Services.Core;
+using Unity.Services.Relay;
+using Unity.Services.Relay.Models;
 using UnityEngine;
 using Velo.StumbleHome.Core;
 
@@ -22,6 +27,10 @@ namespace Velo.StumbleHome.Network
 
         private string _address = "127.0.0.1";
         private string _portText = "7777";
+        private string _joinCodeInput = "";
+        private string _activeJoinCode = "";
+        private bool _useDirectIp;
+        private bool _busy;
         private int _maxPlayers = 4;
         private bool _started;
         private string _status = "";
@@ -111,7 +120,22 @@ namespace Velo.StumbleHome.Network
 
         private void OnGUI()
         {
-            if (_started) return;
+            if (_started)
+            {
+                if (!string.IsNullOrEmpty(_activeJoinCode))
+                {
+                    EnsureStyles();
+                    float pillW = 240f;
+                    float pillH = 34f;
+                    float pillX = Screen.width - pillW - 16f;
+                    float pillY = 14f;
+                    GUI.color = new Color(0.08f, 0.10f, 0.15f, 0.85f);
+                    GUI.DrawTexture(new Rect(pillX, pillY, pillW, pillH), _pixelTex);
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(pillX + 10f, pillY + 6f, pillW - 20f, pillH - 12f), $"방 코드: {_activeJoinCode} (복사됨)", _subStyle);
+                }
+                return;
+            }
             EnsureStyles();
 
             float w = Screen.width;
@@ -202,25 +226,35 @@ namespace Velo.StumbleHome.Network
             GUILayout.Space(8f);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("포트", _subStyle, GUILayout.Width(70f));
-            _portText = GUILayout.TextField(_portText);
-            GUILayout.EndHorizontal();
-            GUILayout.Space(6f);
-
-            GUILayout.BeginHorizontal();
             GUILayout.Label($"최대 인원: {_maxPlayers}명", _subStyle, GUILayout.Width(130f));
             if (GUILayout.Button("-", GUILayout.Width(36f))) _maxPlayers = Mathf.Max(2, _maxPlayers - 1);
             if (GUILayout.Button("+", GUILayout.Width(36f))) _maxPlayers = Mathf.Min(4, _maxPlayers + 1);
             GUILayout.EndHorizontal();
+            GUILayout.Space(6f);
 
-            GUILayout.Space(16f);
-            if (GUILayout.Button("방 열고 시작하기", _buttonStyle, GUILayout.Height(44f)))
+            _useDirectIp = GUILayout.Toggle(_useDirectIp, " 직접 IP로 열기 (로컬 테스트)");
+            if (_useDirectIp)
             {
-                StartHost();
+                GUILayout.Space(4f);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("포트", _subStyle, GUILayout.Width(70f));
+                _portText = GUILayout.TextField(_portText);
+                GUILayout.EndHorizontal();
             }
+
+            GUILayout.Space(12f);
+            GUI.enabled = !_busy;
+            string hostLabel = _busy ? "방 코드 생성 중..." : (_useDirectIp ? "방 열고 시작하기" : "방 코드 만들고 시작하기");
+            if (GUILayout.Button(hostLabel, _buttonStyle, GUILayout.Height(44f)))
+            {
+                if (_useDirectIp) StartHostDirect();
+                else _ = StartRelayHostAsync();
+            }
+            GUI.enabled = true;
             GUILayout.Space(8f);
             if (GUILayout.Button("뒤로", _buttonStyle, GUILayout.Height(36f)))
             {
+                _status = "";
                 _page = MenuPage.Main;
             }
         }
@@ -230,25 +264,43 @@ namespace Velo.StumbleHome.Network
             GUILayout.Label("방 참가하기", _labelStyle);
             GUILayout.Space(8f);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("호스트 IP", _subStyle, GUILayout.Width(75f));
-            _address = GUILayout.TextField(_address);
-            GUILayout.EndHorizontal();
+            _useDirectIp = GUILayout.Toggle(_useDirectIp, " 직접 IP로 접속 (로컬 테스트)");
             GUILayout.Space(6f);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("포트", _subStyle, GUILayout.Width(75f));
-            _portText = GUILayout.TextField(_portText);
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(16f);
-            if (GUILayout.Button("접속하기", _buttonStyle, GUILayout.Height(44f)))
+            if (!_useDirectIp)
             {
-                StartClient();
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("방 코드", _subStyle, GUILayout.Width(75f));
+                _joinCodeInput = GUILayout.TextField(_joinCodeInput, 12).ToUpperInvariant();
+                GUILayout.EndHorizontal();
             }
+            else
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("호스트 IP", _subStyle, GUILayout.Width(75f));
+                _address = GUILayout.TextField(_address);
+                GUILayout.EndHorizontal();
+                GUILayout.Space(6f);
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("포트", _subStyle, GUILayout.Width(75f));
+                _portText = GUILayout.TextField(_portText);
+                GUILayout.EndHorizontal();
+            }
+
+            GUILayout.Space(12f);
+            GUI.enabled = !_busy;
+            string joinLabel = _busy ? "방 접속 중..." : (_useDirectIp ? "접속하기" : "방 코드로 입장하기");
+            if (GUILayout.Button(joinLabel, _buttonStyle, GUILayout.Height(44f)))
+            {
+                if (_useDirectIp) StartClientDirect();
+                else _ = StartRelayClientAsync();
+            }
+            GUI.enabled = true;
             GUILayout.Space(8f);
             if (GUILayout.Button("뒤로", _buttonStyle, GUILayout.Height(36f)))
             {
+                _status = "";
                 _page = MenuPage.Main;
             }
         }
@@ -291,7 +343,121 @@ namespace Velo.StumbleHome.Network
             return ushort.TryParse(_portText, out ushort p) && p > 0 ? p : (ushort)7777;
         }
 
-        private void StartHost()
+        private async Task EnsureUnityServicesAsync()
+        {
+            if (UnityServices.State != ServicesInitializationState.Initialized)
+            {
+                await UnityServices.InitializeAsync();
+            }
+
+            if (!AuthenticationService.Instance.IsSignedIn)
+            {
+                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+            }
+        }
+
+        private async Task StartRelayHostAsync()
+        {
+            if (_busy) return;
+            if (_networkManager == null) EnsureNetworkManager();
+            if (_networkManager.NetworkConfig.PlayerPrefab == null)
+            {
+                _status = "PlayerPrefab 없음! 상단 VELO > Rebuild Network Prefab 클릭";
+                Debug.LogError("[NetworkBootstrap] " + _status);
+                return;
+            }
+
+            _busy = true;
+            _status = "Unity Relay 방 생성 중...";
+            try
+            {
+                await EnsureUnityServicesAsync();
+                Allocation allocation = await RelayService.Instance.CreateAllocationAsync(Mathf.Max(1, _maxPlayers - 1));
+                string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
+
+                if (_transport != null)
+                {
+                    _transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation, "dtls"));
+                }
+
+                if (_networkManager.StartHost())
+                {
+                    _activeJoinCode = joinCode;
+                    GUIUtility.systemCopyBuffer = joinCode;
+                    _started = true;
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                    Debug.Log($"[NetworkBootstrap] Relay Host started. JoinCode = {joinCode}");
+                }
+                else
+                {
+                    _status = "Host 시작 실패 (콘솔 확인)";
+                }
+            }
+            catch (Exception ex)
+            {
+                _status = $"Relay 실패: Project Settings > Services 연결 확인 필요 ({ex.Message})";
+                Debug.LogError("[NetworkBootstrap] Relay Host failed: " + ex);
+            }
+            finally
+            {
+                _busy = false;
+            }
+        }
+
+        private async Task StartRelayClientAsync()
+        {
+            if (_busy) return;
+            string code = (_joinCodeInput ?? "").Trim().ToUpperInvariant();
+            if (string.IsNullOrEmpty(code))
+            {
+                _status = "방 코드를 입력해 주세요.";
+                return;
+            }
+
+            if (_networkManager == null) EnsureNetworkManager();
+            if (_networkManager.NetworkConfig.PlayerPrefab == null)
+            {
+                _status = "PlayerPrefab 없음! 상단 VELO > Rebuild Network Prefab 클릭";
+                Debug.LogError("[NetworkBootstrap] " + _status);
+                return;
+            }
+
+            _busy = true;
+            _status = $"방({code}) 접속 중...";
+            try
+            {
+                await EnsureUnityServicesAsync();
+                JoinAllocation allocation = await RelayService.Instance.JoinAllocationAsync(code);
+
+                if (_transport != null)
+                {
+                    _transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation, "dtls"));
+                }
+
+                if (_networkManager.StartClient())
+                {
+                    _started = true;
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                }
+                else
+                {
+                    _status = "클라이언트 접속 실패 (방 코드 확인)";
+                }
+            }
+            catch (Exception ex)
+            {
+                _status = $"입장 실패: 코드가 틀렸거나 방이 닫혔어요 ({ex.Message})";
+                Debug.LogError("[NetworkBootstrap] Relay Client failed: " + ex);
+            }
+            finally
+            {
+                _busy = false;
+            }
+        }
+
+        private void StartHostDirect()
         {
             if (_networkManager == null) EnsureNetworkManager();
             if (_networkManager.NetworkConfig.PlayerPrefab == null)
@@ -304,6 +470,7 @@ namespace Velo.StumbleHome.Network
             if (_transport != null) _transport.SetConnectionData(_address, ParsePort(), "0.0.0.0");
             if (_networkManager.StartHost())
             {
+                _activeJoinCode = "";
                 _started = true;
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
@@ -314,7 +481,7 @@ namespace Velo.StumbleHome.Network
             }
         }
 
-        private void StartClient()
+        private void StartClientDirect()
         {
             if (_networkManager == null) EnsureNetworkManager();
             if (_networkManager.NetworkConfig.PlayerPrefab == null)
