@@ -279,6 +279,7 @@ tools/         코스 정적 검증·평면도 렌더러
 
 ```bash
 python3 tools/verify_blockout_course.py          # 코스·벽·뻗은 길·문 + 전 C# 구문(tree-sitter)
+python3 tools/audit_partials.py                  # partial 조각의 using 누락·중복 멤버(CS0246·CS0102·CS0111)
 python3 tools/render_course_map.py plan.png      # 같은 선언에서 평면도·고도표 다시 뽑기
 ```
 
@@ -286,6 +287,8 @@ python3 tools/render_course_map.py plan.png      # 같은 선언에서 평면도
 고도(정상 48m·도착 9m·내리막 3곳·경사 ±25%), 꺾임 바닥 이음매, 마이터 벽의 골목 침범·겹침, **벽으로 닫힌 통로(빈틈 0)**,
 체크포인트·현관문, `_lN.SidePoint` 소품 배치, **뻗은 길 9곳**, 가짜 문 판정, **`Assets` 전체 C# 구문 오류 0**.
 `PrototypeBootstrap`은 partial 5개라 검증 스크립트가 `PrototypeBootstrap*.cs`를 모두 이어 붙여 읽는다.
+구문은 맞는데 타입을 못 찾거나(using 누락), 쪼갠 조각끼리 같은 이름을 두 번 선언하면 컴파일이 막힌다.
+`verify_blockout_course.py`는 구문만 보므로, 파일을 나누거나 옮긴 뒤에는 `audit_partials.py`까지 돌린다(문제 있으면 종료 코드 1).
 
 - Unity 에디터 없이 돌 수 있는 건 이 스크립트까지다. **Play 확인은 사용자(권석기 님)가 한다.** 무엇을 어떻게 확인해야 하는지 보고에 적는다.
 - 커밋 메시지: `feat:`, `fix:`, `docs:`, `chore:` + 한 줄 한국어 설명. 한 커밋 = 한 논리 변경.
