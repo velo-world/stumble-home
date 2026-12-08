@@ -25,6 +25,7 @@ namespace Velo.StumbleHome.Obstacles
         [SerializeField, Min(0f)] private float idleSwaySpeed = 1.3f;
 
         private Rigidbody _body;
+        private Collider _rootCollider;
         private CharacterVisual _visual;
         private float _downTimer;
         private bool _down;
@@ -45,6 +46,7 @@ namespace Velo.StumbleHome.Obstacles
         private void Awake()
         {
             _body = GetComponent<Rigidbody>();
+            _rootCollider = GetComponent<Collider>();
             if (_visual == null) _visual = GetComponentInChildren<CharacterVisual>();
             if (Mathf.Approximately(_phase, 0f)) _phase = UnityEngine.Random.value * 10f;
 
@@ -89,13 +91,31 @@ namespace Velo.StumbleHome.Obstacles
             LocalHits++;
             TotalHits++;
 
-            if (_body != null)
+            Vector3 flatImpulse = new Vector3(impulse.x, Mathf.Min(impulse.y, 1.6f), impulse.z);
+            Vector3 toppleAxis = Vector3.Cross(Vector3.up, flatImpulse.sqrMagnitude > 0.01f ? flatImpulse.normalized : Vector3.forward);
+
+            if (_visual != null)
+            {
+                if (_rootCollider != null) _rootCollider.enabled = false;
+                if (_body != null)
+                {
+                    _body.linearVelocity = Vector3.zero;
+                    _body.angularVelocity = Vector3.zero;
+                    _body.isKinematic = true;
+                }
+
+                if (!_visual.IsRagdollActive)
+                {
+                    _visual.EnableRagdoll(flatImpulse * 0.22f, toppleAxis * 3.2f);
+                }
+                _visual.AddPelvisImpulse(flatImpulse * 2.8f);
+                _visual.AddPelvisTorque(toppleAxis * (tumbleTorque * 0.8f));
+            }
+            else if (_body != null)
             {
                 _body.isKinematic = false;
                 _body.constraints = RigidbodyConstraints.None;
-                Vector3 flatImpulse = new Vector3(impulse.x, Mathf.Min(impulse.y, 1.5f), impulse.z);
                 _body.AddForceAtPosition(flatImpulse * impulseMultiplier, hitPoint, ForceMode.Impulse);
-                Vector3 toppleAxis = Vector3.Cross(Vector3.up, flatImpulse.sqrMagnitude > 0.01f ? flatImpulse.normalized : Vector3.forward);
                 _body.AddTorque(toppleAxis * (tumbleTorque * 1.15f), ForceMode.Impulse);
             }
 
@@ -116,10 +136,15 @@ namespace Velo.StumbleHome.Obstacles
         public void BeginCarried(GameObject carrier)
         {
             StopAllCoroutines();
+            if (_visual != null && _visual.IsRagdollActive)
+            {
+                _visual.DisableRagdoll(out _);
+            }
             _down = false;
             _downTimer = 0f;
             _carried = true;
 
+            if (_rootCollider != null) _rootCollider.enabled = false;
             if (_body != null)
             {
                 _body.isKinematic = true;
@@ -164,7 +189,18 @@ namespace Velo.StumbleHome.Obstacles
         /// <summary>와사바리에 목이 잡힌 직후 — 잡은 쪽으로 잠깐 끌려온다.</summary>
         public void PullToward(Vector3 worldPoint, float deltaTime)
         {
-            if (_carried || _body == null || _body.isKinematic) return;
+            if (_carried) return;
+
+            if (_down && _visual != null && _visual.IsRagdollActive)
+            {
+                Vector3 dir = worldPoint - _visual.RagdollWorldPosition;
+                dir.y = 0f;
+                if (dir.sqrMagnitude < 0.0001f) return;
+                _visual.AddPelvisAcceleration(dir.normalized * wasaBariDragAcceleration);
+                return;
+            }
+
+            if (_body == null || _body.isKinematic) return;
 
             Vector3 direction = worldPoint - transform.position;
             direction.y = 0f;
@@ -175,6 +211,7 @@ namespace Velo.StumbleHome.Obstacles
 
         private void ReleasePhysics()
         {
+            if (_rootCollider != null) _rootCollider.enabled = true;
             if (_body == null) return;
             _body.isKinematic = false;
             _body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
@@ -187,6 +224,23 @@ namespace Velo.StumbleHome.Obstacles
         private IEnumerator GetUpRoutine()
         {
             yield return new WaitForSeconds(getUpDelay);
+
+            if (_visual != null && _visual.IsRagdollActive)
+            {
+                _visual.DisableRagdoll(out Vector3 landedPos);
+                if (Physics.Raycast(landedPos + Vector3.up * 1.2f, Vector3.down, out RaycastHit hit, 4f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    landedPos.y = hit.point.y + 0.05f;
+                }
+                else
+                {
+                    landedPos.y = transform.position.y;
+                }
+
+                transform.SetPositionAndRotation(landedPos, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
+                ReleasePhysics();
+                yield break;
+            }
 
             Vector3 startPosition = transform.position;
             Quaternion startRotation = transform.rotation;
@@ -205,16 +259,7 @@ namespace Velo.StumbleHome.Obstacles
             }
 
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-            if (_body != null)
-            {
-                _body.isKinematic = false;
-                _body.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
-                _body.linearVelocity = Vector3.zero;
-                _body.angularVelocity = Vector3.zero;
-            }
-
-            _down = false;
-            _downTimer = 0f;
+            ReleasePhysics();
         }
     }
 }
