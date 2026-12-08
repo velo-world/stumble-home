@@ -13,8 +13,8 @@ namespace Velo.StumbleHome.Obstacles
     public sealed class PrototypeDummy : MonoBehaviour, IPunchable, IHeavyBody, IKnockdownable, IKnockdownPullable
     {
         [Header("맞았을 때")]
-        [SerializeField, Min(0f)] private float impulseMultiplier = 1.4f;
-        [SerializeField, Min(0f)] private float tumbleTorque = 6f;
+        [SerializeField, Min(0f)] private float impulseMultiplier = 0.7f;
+        [SerializeField, Min(0f)] private float tumbleTorque = 2.4f;
         [SerializeField, Min(0f)] private float getUpDelay = 1.8f;
         [SerializeField, Min(0.1f)] private float getUpDuration = 0.7f;
         [Tooltip("와사바리에 목이 잡힌 직후 잡은 쪽으로 끌려오는 가속도(m/s²).")]
@@ -47,6 +47,12 @@ namespace Velo.StumbleHome.Obstacles
             _body = GetComponent<Rigidbody>();
             if (_visual == null) _visual = GetComponentInChildren<CharacterVisual>();
             if (Mathf.Approximately(_phase, 0f)) _phase = UnityEngine.Random.value * 10f;
+
+            if (_body != null)
+            {
+                _body.linearDamping = 1.8f;
+                _body.angularDamping = 5.5f;
+            }
         }
 
         private void Update()
