@@ -15,6 +15,7 @@ namespace Velo.StumbleHome.UI
         [SerializeField] private DrunkPlayerController player;
         [SerializeField] private GameTimer timer;
         [SerializeField] private Transform homeMarker;
+        [SerializeField] private StageCheckpoints checkpoints;
 
         private static readonly Color PanelColor = new Color(0.04f, 0.05f, 0.07f, 0.66f);
         private static readonly Color AccentColor = new Color(0.13f, 0.77f, 0.37f);
@@ -30,11 +31,12 @@ namespace Velo.StumbleHome.UI
         private GUIStyle _huge;
         private bool _stylesReady;
 
-        public void Configure(DrunkPlayerController playerRef, GameTimer timerRef, Transform homeRef)
+        public void Configure(DrunkPlayerController playerRef, GameTimer timerRef, Transform homeRef, StageCheckpoints checkpointsRef = null)
         {
             player = playerRef;
             timer = timerRef;
             homeMarker = homeRef;
+            checkpoints = checkpointsRef;
         }
 
         private void OnGUI()
@@ -54,6 +56,7 @@ namespace Velo.StumbleHome.UI
             DrawControls(height);
             DrawStateMessage(width, height);
             DrawFallToast(width, height);
+            DrawCheckpointToast(width, height);
 
             if (player.IsRoundOver) DrawRoundOver(width, height);
         }
@@ -101,30 +104,53 @@ namespace Velo.StumbleHome.UI
 
         private void DrawObjectives(float width)
         {
-            Rect panel = new Rect(width - 236f, 16f, 220f, 118f);
+            Rect panel = new Rect(width - 236f, 16f, 220f, 152f);
             DrawRect(panel, PanelColor);
 
             float distance = homeMarker != null ? Vector3.Distance(player.BodyPosition, homeMarker.position) : 0f;
             GUI.Label(new Rect(panel.x + 14f, panel.y + 8f, 200f, 22f), $"HOME  {distance:0} m", _label);
 
+            if (checkpoints != null)
+            {
+                _small.normal.textColor = checkpoints.ReachedCount > 0 ? AccentColor : DimColor;
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 32f, 200f, 20f), $"CHECKPOINT  {checkpoints.ReachedCount}/{checkpoints.TotalCount}", _small);
+            }
+
             if (player.Meter != null && player.Meter.IsSoberBuffActive)
             {
-                GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 200f, 20f), $"SOBER PILL  {player.Meter.SoberBuffRemaining:0.0}s", _small);
+                _small.normal.textColor = DimColor;
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 54f, 200f, 20f), $"SOBER PILL  {player.Meter.SoberBuffRemaining:0.0}s", _small);
             }
             else if (player.Meter != null && player.Meter.IsVulnerable)
             {
-                GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 200f, 20f), "VULNERABLE", _small);
+                _small.normal.textColor = DimColor;
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 54f, 200f, 20f), "VULNERABLE", _small);
             }
             else
             {
-                GUI.Label(new Rect(panel.x + 14f, panel.y + 34f, 200f, 20f), player.PunchCooldownRemaining > 0f
+                _small.normal.textColor = DimColor;
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 54f, 200f, 20f), player.PunchCooldownRemaining > 0f
                     ? $"PUNCH  {player.PunchCooldownRemaining:0.0}s"
                     : "PUNCH  READY", _small);
             }
 
-            GUI.Label(new Rect(panel.x + 14f, panel.y + 58f, 200f, 20f), $"HITS  {PrototypeDummy.TotalHits}", _small);
-            GUI.Label(new Rect(panel.x + 14f, panel.y + 80f, 200f, 20f), $"FALLS  {player.FallCount}", _small);
-            GUI.Label(new Rect(panel.x + 14f, panel.y + 100f, 200f, 18f), timer != null && timer.IsExpired ? "DOOR LOCKED" : "GET HOME", _small);
+            _small.normal.textColor = DimColor;
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 76f, 200f, 20f), $"HITS  {PrototypeDummy.TotalHits}", _small);
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 96f, 200f, 20f), $"FALLS  {player.FallCount}", _small);
+
+            if (AlleyPolice.AnyAlerted)
+            {
+                _small.normal.textColor = DangerColor;
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 118f, 200f, 20f), $"COPS ALERT  {AlleyPolice.AlertedCount}", _small);
+            }
+            else
+            {
+                _small.normal.textColor = DimColor;
+                GUI.Label(new Rect(panel.x + 14f, panel.y + 118f, 200f, 20f), timer != null && timer.IsExpired ? "DOOR LOCKED" : "GET HOME", _small);
+            }
+
+            _small.normal.textColor = DimColor;
+            GUI.Label(new Rect(panel.x + 14f, panel.y + 130f, 200f, 18f), "R  back to checkpoint", _small);
         }
 
         private void DrawControls(float height)
@@ -134,7 +160,7 @@ namespace Velo.StumbleHome.UI
                 "WASD  move/steer  SPACE balance (hold)",
                 "SHIFT sprint      E   grab pole",
                 "LMB   punch       F/RMB kick",
-                "Q     throw up    ESC free cursor",
+                "Q     throw up    R   checkpoint",
                 "1  drink          2   sober pill"
             };
 
@@ -155,6 +181,11 @@ namespace Velo.StumbleHome.UI
             if (player.CurrentState == DrunkPlayerController.MotionState.Falling)
             {
                 message = "DOWN  -  getting up...";
+                color = DangerColor;
+            }
+            else if (player.IsTased)
+            {
+                message = "TASERED";
                 color = DangerColor;
             }
             else if (player.CurrentState == DrunkPlayerController.MotionState.Stunned)
@@ -192,15 +223,29 @@ namespace Velo.StumbleHome.UI
             GUI.Label(new Rect(width * 0.5f - 300f, height * 0.28f, 600f, 34f), $"\"{player.LastFallReason}\"", _center);
         }
 
+        private void DrawCheckpointToast(float width, float height)
+        {
+            if (checkpoints == null) return;
+            float elapsed = checkpoints.TimeSinceLastMessage;
+            if (elapsed > 2.6f || string.IsNullOrEmpty(checkpoints.LastMessage)) return;
+
+            Color color = AccentColor;
+            color.a = Mathf.Clamp01(1f - (elapsed - 1.6f));
+            _center.normal.textColor = color;
+            GUI.Label(new Rect(width * 0.5f - 260f, height * 0.36f, 520f, 34f), checkpoints.LastMessage, _center);
+        }
+
         private void DrawRoundOver(float width, float height)
         {
             DrawRect(new Rect(0f, 0f, width, height), new Color(0f, 0f, 0f, 0.45f));
 
-            _huge.normal.textColor = DangerColor;
-            GUI.Label(new Rect(width * 0.5f - 400f, height * 0.42f, 800f, 70f), "TIME'S UP", _huge);
+            bool success = player.RoundSucceeded;
+            _huge.normal.textColor = success ? AccentColor : DangerColor;
+            GUI.Label(new Rect(width * 0.5f - 400f, height * 0.42f, 800f, 70f), success ? "HOME AT LAST" : "TIME'S UP", _huge);
 
             _center.normal.textColor = DimColor;
-            GUI.Label(new Rect(width * 0.5f - 400f, height * 0.42f + 66f, 800f, 32f), "The door is locked. Press Play again to retry.", _center);
+            GUI.Label(new Rect(width * 0.5f - 400f, height * 0.42f + 66f, 800f, 32f),
+                success ? "You made it to the front door." : "The door is locked. Press Play again to retry.", _center);
         }
 
         private void BuildStyles()
@@ -218,6 +263,7 @@ namespace Velo.StumbleHome.UI
 
             _small = new GUIStyle(GUI.skin.label) { fontSize = 13 };
             _small.normal.textColor = DimColor;
+            _small.normal.textColor = DimColor;
 
             _time = new GUIStyle(GUI.skin.label)
             {
@@ -225,6 +271,7 @@ namespace Velo.StumbleHome.UI
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.UpperCenter
             };
+            _time.normal.textColor = DimColor;
 
             _center = new GUIStyle(GUI.skin.label)
             {
@@ -232,6 +279,7 @@ namespace Velo.StumbleHome.UI
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.UpperCenter
             };
+            _center.normal.textColor = DimColor;
 
             _huge = new GUIStyle(GUI.skin.label)
             {
