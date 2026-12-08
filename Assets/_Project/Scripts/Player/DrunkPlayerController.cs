@@ -147,6 +147,8 @@ namespace Velo.StumbleHome.Player
         private float _extStrafe;
         private bool _extSprint;
         private float _sprintRamp;
+        private float _airSpeedCap = float.PositiveInfinity;
+        private bool _wasGrounded = true;
         private bool _extCenter;
         private bool _extGrab;
         private bool _extPunch;
@@ -356,6 +358,18 @@ namespace Velo.StumbleHome.Player
             // 달리기는 누르자마자 툭 튀어나가지 않고 짧게 몰아쳐 차오른다(휘청→질주).
             _sprintRamp = Mathf.MoveTowards(_sprintRamp, sprinting ? 1f : 0f, (sprinting ? sprintRampSpeed : sprintRampSpeed * 1.6f) * dt);
 
+            // 공중에서는 Shift로 더 빨라지지 않는다 — 점프 직전 속도만 유지하고 가속은 땅에서만.
+            bool airborne = visual != null && visual.IsActiveRagdollMode && !visual.IsGrounded;
+            if (airborne && !_wasGrounded)
+            {
+                _airSpeedCap = new Vector3(_horizontalVelocity.x, 0f, _horizontalVelocity.z).magnitude;
+            }
+            else if (!airborne)
+            {
+                _airSpeedCap = float.PositiveInfinity;
+            }
+            _wasGrounded = !airborne;
+
             // 1) 중심 흐트러짐 — 계속 걸어야 안 넘어진다.
             float noise = Mathf.PerlinNoise(Time.time * swaySpeed, 0.37f) * 2f - 1f;
             float drift = noise * driftSpeed * stagger;
@@ -409,6 +423,10 @@ namespace Velo.StumbleHome.Player
             }
             if (drunkMeter != null) speed *= drunkMeter.MoveSpeedMultiplier;
             if (grabbing) speed *= 0.4f;
+            if (airborne)
+            {
+                speed = Mathf.Min(speed, Mathf.Max(walkSpeed, _airSpeedCap));
+            }
 
             Vector3 moveDir = forward * moveAxis + right * strafeAxis;
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
@@ -436,7 +454,8 @@ namespace Velo.StumbleHome.Player
                 }
             }
 
-            float moveAccel = Mathf.Lerp(acceleration, sprintAcceleration, _sprintRamp);
+            float moveAccel = Mathf.Lerp(acceleration, sprintAcceleration, airborne ? 0f : _sprintRamp);
+            if (airborne) moveAccel *= 0.35f;
 
             Vector3 face = new Vector3(moveDir.x, 0f, moveDir.z);
             if (visual != null && visual.IsActiveRagdollMode)

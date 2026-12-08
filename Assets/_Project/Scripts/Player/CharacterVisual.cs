@@ -150,7 +150,7 @@ namespace Velo.StumbleHome.Player
         {
             _pivot = new GameObject("Pivot").transform;
             _pivot.SetParent(transform, false);
-            _pivotHome = new Vector3(0f, 0.44f, 0f);
+            _pivotHome = new Vector3(0f, 0.585f, 0f);
             _pivot.localPosition = _pivotHome;
 
             // 2.5등신 통통 몸통 — 짧은 셔츠 위로 뱃살이 삐져나온 직장인 비율 + 옷깃·주머니
@@ -168,26 +168,26 @@ namespace Velo.StumbleHome.Player
             Part("Belt", PrimitiveType.Cylinder, _pivot, new Vector3(0f, 0.01f, 0f), new Vector3(0.54f, 0.03f, 0.48f), new Color(0.12f, 0.12f, 0.14f));
             Part("BeltBuckle", PrimitiveType.Cube, _pivot, new Vector3(0f, 0.01f, 0.24f), new Vector3(0.11f, 0.07f, 0.03f), new Color(0.72f, 0.74f, 0.78f));
 
-            // 짧은 다리 (관절 구체가 튀어나오지 않게 허벅지·종아리와 동일 반경으로 매끈하게 연결)
+            // 다리가 짧으면 발을 빨리굴려야 해서 종종걸음이 된다. 허벅지·종아리를 길게 빼서 성큼성큼 걷는다.
             _legLeft = LimbPivot("LegPivotL", _pivot, new Vector3(-0.13f, -0.08f, 0f));
             _legRight = LimbPivot("LegPivotR", _pivot, new Vector3(0.13f, -0.08f, 0f));
             Part("HipCapL", PrimitiveType.Sphere, _legLeft, Vector3.zero, new Vector3(0.205f, 0.205f, 0.205f), palette.Pants);
             Part("HipCapR", PrimitiveType.Sphere, _legRight, Vector3.zero, new Vector3(0.205f, 0.205f, 0.205f), palette.Pants);
-            Part("ThighL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.085f, 0f), new Vector3(0.205f, 0.13f, 0.205f), palette.Pants);
-            Part("ThighR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.085f, 0f), new Vector3(0.205f, 0.13f, 0.205f), palette.Pants);
+            Part("ThighL", PrimitiveType.Capsule, _legLeft, new Vector3(0f, -0.115f, 0f), new Vector3(0.205f, 0.185f, 0.205f), palette.Pants);
+            Part("ThighR", PrimitiveType.Capsule, _legRight, new Vector3(0f, -0.115f, 0f), new Vector3(0.205f, 0.185f, 0.205f), palette.Pants);
 
-            _kneeLeft = LimbPivot("KneeL", _legLeft, new Vector3(0f, -0.17f, 0f));
-            _kneeRight = LimbPivot("KneeR", _legRight, new Vector3(0f, -0.17f, 0f));
+            _kneeLeft = LimbPivot("KneeL", _legLeft, new Vector3(0f, -0.235f, 0f));
+            _kneeRight = LimbPivot("KneeR", _legRight, new Vector3(0f, -0.235f, 0f));
             Part("KneeCapL", PrimitiveType.Sphere, _kneeLeft, Vector3.zero, new Vector3(0.195f, 0.195f, 0.195f), palette.Pants);
             Part("KneeCapR", PrimitiveType.Sphere, _kneeRight, Vector3.zero, new Vector3(0.195f, 0.195f, 0.195f), palette.Pants);
-            Part("ShinL", PrimitiveType.Capsule, _kneeLeft, new Vector3(0f, -0.08f, 0f), new Vector3(0.195f, 0.12f, 0.195f), palette.Pants);
-            Part("ShinR", PrimitiveType.Capsule, _kneeRight, new Vector3(0f, -0.08f, 0f), new Vector3(0.195f, 0.12f, 0.195f), palette.Pants);
-            Part("PantCuffL", PrimitiveType.Cylinder, _kneeLeft, new Vector3(0f, -0.13f, 0f), new Vector3(0.20f, 0.02f, 0.20f), new Color(0.12f, 0.13f, 0.18f));
-            Part("PantCuffR", PrimitiveType.Cylinder, _kneeRight, new Vector3(0f, -0.13f, 0f), new Vector3(0.20f, 0.02f, 0.20f), new Color(0.12f, 0.13f, 0.18f));
-            Part("ShoeL", PrimitiveType.Sphere, _kneeLeft, new Vector3(0f, -0.16f, 0.06f), new Vector3(0.22f, 0.11f, 0.31f), palette.Shoe);
-            Part("ShoeR", PrimitiveType.Sphere, _kneeRight, new Vector3(0f, -0.16f, 0.06f), new Vector3(0.22f, 0.11f, 0.31f), palette.Shoe);
-            Part("ShoeSoleL", PrimitiveType.Cube, _kneeLeft, new Vector3(0f, -0.20f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
-            Part("ShoeSoleR", PrimitiveType.Cube, _kneeRight, new Vector3(0f, -0.20f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
+            Part("ShinL", PrimitiveType.Capsule, _kneeLeft, new Vector3(0f, -0.115f, 0f), new Vector3(0.195f, 0.17f, 0.195f), palette.Pants);
+            Part("ShinR", PrimitiveType.Capsule, _kneeRight, new Vector3(0f, -0.115f, 0f), new Vector3(0.195f, 0.17f, 0.195f), palette.Pants);
+            Part("PantCuffL", PrimitiveType.Cylinder, _kneeLeft, new Vector3(0f, -0.19f, 0f), new Vector3(0.20f, 0.02f, 0.20f), new Color(0.12f, 0.13f, 0.18f));
+            Part("PantCuffR", PrimitiveType.Cylinder, _kneeRight, new Vector3(0f, -0.19f, 0f), new Vector3(0.20f, 0.02f, 0.20f), new Color(0.12f, 0.13f, 0.18f));
+            Part("ShoeL", PrimitiveType.Sphere, _kneeLeft, new Vector3(0f, -0.225f, 0.06f), new Vector3(0.22f, 0.11f, 0.31f), palette.Shoe);
+            Part("ShoeR", PrimitiveType.Sphere, _kneeRight, new Vector3(0f, -0.225f, 0.06f), new Vector3(0.22f, 0.11f, 0.31f), palette.Shoe);
+            Part("ShoeSoleL", PrimitiveType.Cube, _kneeLeft, new Vector3(0f, -0.265f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
+            Part("ShoeSoleR", PrimitiveType.Cube, _kneeRight, new Vector3(0f, -0.265f, 0.06f), new Vector3(0.20f, 0.03f, 0.29f), new Color(0.06f, 0.06f, 0.07f));
 
             // 짧은 팔 (몸통 안쪽으로 깊게 연결 + 팔꿈치 이음새를 전완과 동일 반경으로 매끈하게)
             _armLeft = LimbPivot("ArmPivotL", _pivot, new Vector3(-0.24f, 0.33f, 0f));
@@ -281,14 +281,14 @@ namespace Velo.StumbleHome.Player
             AddRagdollCapsule(_elbowRight.gameObject, new Vector3(0f, -0.08f, 0f), 0.065f, 0.18f, 1, 1.8f, zeroFriction);
             _elbowRJoint = AttachJoint(_elbowRight.gameObject, armRRb, Vector3.right, Vector3.forward, -120f, 5f, 10f, 8f, 420f, 18f);
 
-            Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
+            Rigidbody legLRb = AddRagdollCapsule(_legLeft.gameObject, new Vector3(0f, -0.115f, 0f), 0.09f, 0.34f, 1, 4.5f, zeroFriction);
             _legLJoint = AttachJoint(_legLeft.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -85f, 65f, 15f, 25f, 950f, 35f);
-            AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
+            AddRagdollCapsule(_kneeLeft.gameObject, new Vector3(0f, -0.115f, 0f), 0.085f, 0.32f, 1, 3.0f, zeroFriction);
             _kneeLJoint = AttachJoint(_kneeLeft.gameObject, legLRb, Vector3.right, Vector3.forward, -5f, 120f, 5f, 5f, 800f, 28f);
 
-            Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.085f, 0.20f, 1, 4.5f, zeroFriction);
+            Rigidbody legRRb = AddRagdollCapsule(_legRight.gameObject, new Vector3(0f, -0.115f, 0f), 0.09f, 0.34f, 1, 4.5f, zeroFriction);
             _legRJoint = AttachJoint(_legRight.gameObject, _pelvisBody, Vector3.right, Vector3.forward, -85f, 65f, 15f, 25f, 950f, 35f);
-            AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.09f, 0f), 0.08f, 0.20f, 1, 3.0f, zeroFriction);
+            AddRagdollCapsule(_kneeRight.gameObject, new Vector3(0f, -0.115f, 0f), 0.085f, 0.32f, 1, 3.0f, zeroFriction);
             _kneeRJoint = AttachJoint(_kneeRight.gameObject, legRRb, Vector3.right, Vector3.forward, -5f, 120f, 5f, 5f, 800f, 28f);
 
             // 자기 신체 부위끼리 겹쳐서 튀지 않도록 내부 충돌 전부 무시
@@ -650,7 +650,7 @@ namespace Velo.StumbleHome.Player
             float horizSpeed = new Vector3(_pelvisBody.linearVelocity.x, 0f, _pelvisBody.linearVelocity.z).magnitude;
             // 술 취한 엇박자 보폭: 일정한 행진이 아니라 Perlin 노이즈로 보폭 리듬이 들쭉날쭉하다.
             float drunkGaitJitter = Mathf.Lerp(0.72f, 1.35f, Mathf.PerlinNoise(_time * 2.4f + _wobbleSeed, 3.7f));
-            float cycleRate = loco > 0.05f ? Mathf.Max(7.0f, horizSpeed * 3.8f) * drunkGaitJitter * Mathf.Lerp(1f, 1.18f, sprint) : 0f;
+            float cycleRate = loco > 0.05f ? Mathf.Max(6.0f, horizSpeed * 3.1f) * drunkGaitJitter * Mathf.Lerp(1f, 1.15f, sprint) : 0f;
             _walkCycle += cycleRate * dt;
 
             // 1) 관절 스프링 강도 및 바닥 마찰력 조절 — 넘어지면 마찰력을 켜서 미끄러지지 않게 한다.
@@ -679,7 +679,7 @@ namespace Velo.StumbleHome.Player
             float panicWave = Mathf.Clamp01((Mathf.Sin(_time * 1.45f + _wobbleSeed) - 0.35f) * 1.8f);
             float hopStumble = Mathf.Clamp01((Mathf.PerlinNoise(_time * 3.1f + _wobbleSeed, 9.4f) - 0.52f) * 3.2f) * loco;
 
-            float swing = Mathf.Sin(_walkCycle) * (76f + walkWobble * 20f) * loco * Mathf.Lerp(1f, 1.32f, sprint);
+            float swing = Mathf.Sin(_walkCycle) * (82f + walkWobble * 20f) * loco * Mathf.Lerp(1f, 1.32f, sprint);
             float shuffle = (Mathf.PerlinNoise(_time * 4.5f + _wobbleSeed, 1.9f) * 2f - 1f) * 26f * (0.25f + urgency + loco * 0.3f);
             // 질주 중에는 좌우로 더 크게 쏠리며 휘청인다(직진보다 옆으로 튀는 맛).
             float sprintWobble = (Mathf.PerlinNoise(_time * 2.8f + _wobbleSeed, 6.6f) * 2f - 1f) * 46f * sprint * loco;
@@ -717,9 +717,9 @@ namespace Velo.StumbleHome.Player
             _headJoint.targetRotation = Quaternion.Inverse(targetHead);
 
             // 3) 지면 높이 측정 (자기 콜라이더 제외)
-            float groundY = _pelvisBody.position.y - 0.55f;
+            float groundY = _pelvisBody.position.y - 0.70f;
             _activeGrounded = false;
-            RaycastHit[] hits = Physics.RaycastAll(_pelvisBody.position + Vector3.up * 0.25f, Vector3.down, 1.4f, ~0, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(_pelvisBody.position + Vector3.up * 0.25f, Vector3.down, 1.55f, ~0, QueryTriggerInteraction.Ignore);
             float bestDist = float.MaxValue;
             for (int i = 0; i < hits.Length; i++)
             {
@@ -743,7 +743,7 @@ namespace Velo.StumbleHome.Player
             if (_activeGrounded && _jumpGraceTimer <= 0f)
             {
                 float walkStepDip = (stancePhase - 0.5f) * 0.085f * loco;
-                float targetPelvisY = groundY + 0.53f - walkStepDip;
+                float targetPelvisY = groundY + 0.675f - walkStepDip;
                 float heightError = targetPelvisY - _pelvisBody.position.y;
                 float hoverForce = Mathf.Clamp(heightError * 190f * _activeStrength - _pelvisBody.linearVelocity.y * 20f, -35f, 80f);
                 _pelvisBody.AddForce(Vector3.up * hoverForce, ForceMode.Acceleration);

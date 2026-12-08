@@ -14,8 +14,8 @@ namespace Velo.StumbleHome.Core
         [SerializeField] private DrunkMeter drunkMeter;
 
         [Header("위치")]
-        [SerializeField, Min(0.1f)] private float distance = 4.8f;
-        [SerializeField] private float heightOffset = 1.85f;
+        [SerializeField, Min(0.1f)] private float distance = 5.8f;
+        [SerializeField] private float heightOffset = 2.05f;
         [SerializeField] private float lookAtHeight = 1.0f;
         [SerializeField, Min(0.1f)] private float followSharpness = 14f;
 
