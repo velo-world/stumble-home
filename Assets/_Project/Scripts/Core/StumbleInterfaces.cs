@@ -18,4 +18,39 @@ namespace Velo.StumbleHome.Core
         /// <summary>붙잡았을 때 플레이어가 향할 지점.</summary>
         Transform GrabPoint { get; }
     }
+
+    /// <summary>와사바리(목감싸 다리걸기 = 밭다리)처럼 잡아끌어 넘어뜨릴 수 있는 대상.</summary>
+    public interface IKnockdownable
+    {
+        /// <param name="impulse">넘어지는 방향의 힘(목을 감아 당긴 쪽).</param>
+        /// <param name="hitPoint">잡힌 목/머리 위치.</param>
+        /// <param name="source">기술을 건 쪽.</param>
+        /// <param name="reason">HUD에 표시할 넘어짐 사유.</param>
+        void ReceiveKnockdown(Vector3 impulse, Vector3 hitPoint, GameObject source, string reason);
+    }
+
+    /// <summary>
+    /// G로 등에 업고(사람 들기) 던질 수 있는 몸. 플레이어와 취객 더미가 구현한다.
+    /// 위치는 모두 "목/어깨 기준점"의 월드 좌표로 주고받고, 각 구현이 자기 몸 기준점으로 환산한다.
+    /// </summary>
+    public interface IHeavyBody
+    {
+        /// <summary>몸의 대표 위치(업혀 있는지 판정·거리 계산용).</summary>
+        Transform BodyTransform { get; }
+
+        /// <summary>지금 누군가에게 업혀 있는지.</summary>
+        bool IsCarried { get; }
+
+        /// <summary>업히기 시작. 상대 조작을 막고 몸을 축 늘어뜨린다.</summary>
+        void BeginCarried(GameObject carrier);
+
+        /// <summary>업힌 동안 매 프레임 운반자 등 위(목 기준점)로 몸을 옮긴다.</summary>
+        void MoveCarried(Vector3 neckPoint, Quaternion worldRotation);
+
+        /// <summary>G를 그냥 뗐을 때. 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
+        void DropCarried(Vector3 neckPoint, Quaternion worldRotation);
+
+        /// <summary>업고 있는 중 좌클릭. 등 뒤로 집어던진다.</summary>
+        void ThrowCarried(Vector3 neckPoint, Quaternion worldRotation, Vector3 impulse);
+    }
 }

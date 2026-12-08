@@ -65,6 +65,15 @@ namespace Velo.StumbleHome.Player
         /// <summary>0~1 발로 까기 동작 블렌드.</summary>
         public float KickBlend { get; set; }
 
+        /// <summary>0~1 와사바리(목감싸 다리걸기 = 밭다리) 동작 세기.</summary>
+        public float WasaBariBlend { get; set; }
+
+        /// <summary>0~1 와사바리 동작 진행도(0 팔 뻗기 → 1 상대를 끌어내려 넘어뜨리기).</summary>
+        public float WasaBariPhase { get; set; }
+
+        /// <summary>0~1 업기 자세(어께 뒤로 팔을 올려 업힌 사람을 받치는 정도).</summary>
+        public float CarryBlend { get; set; }
+
         /// <summary>0~1 가만히 서 있어서 넘어지기 직전까지의 위태로운 정도.</summary>
         public float IdleUrgency { get; set; }
 
@@ -687,6 +696,15 @@ namespace Velo.StumbleHome.Player
             float panicLift = (Mathf.Abs(_smoothedBalance) * 28f + urgency * 34f + panicWave * 26f * loco) * _activeStrength;
             float kickAngle = KickBlend * -84f;
 
+            // 와사바리(목감싸 다리걸기)와 업기 자세 — 기존 걷기/휘청 타깃에 블렌드만 더한다.
+            float wasa = Mathf.Clamp01(WasaBariBlend);
+            float wasaPhase = Mathf.Clamp01(WasaBariPhase);
+            float wasaReach = Mathf.Clamp01(wasaPhase / 0.45f);
+            float wasaClinch = Mathf.Clamp01((wasaPhase - 0.15f) / 0.35f);
+            float wasaHook = Mathf.Clamp01((wasaPhase - 0.3f) / 0.3f);
+            float wasaPull = Mathf.Clamp01((wasaPhase - 0.6f) / 0.4f);
+            float carry = Mathf.Clamp01(CarryBlend);
+
             // 딛는 발(뒤로 가는 다리)은 펴고, 앞으로 내딛는 발은 무릎을 굽혀 들어 올린다(가끔 엇박자 헛발질).
             Quaternion targetLegL = Quaternion.Euler(swing + shuffle + sprintWobble * 0.35f + KickBlend * 18f - hopStumble * 24f, 0f, 7f + urgency * 6f + walkWobble * 10f * loco);
             Quaternion targetLegR = Quaternion.Euler(Mathf.Lerp(-swing - shuffle, kickAngle, KickBlend) + hopStumble * 16f - sprintWobble * 0.35f, 0f, -7f - urgency * 6f + walkWobble * 10f * loco);
@@ -705,6 +723,25 @@ namespace Velo.StumbleHome.Player
             float headRoll = Mathf.Sin(_time * 2.3f) * (11f + urgency * 14f + loco * 12f) + _smoothedBalance * 22f;
             float headPitch = ThrowUp ? 32f : Mathf.Sin(_time * 2.9f) * (9f + urgency * 10f + loco * 11f) - panicWave * 18f * loco + sprintArmSweep * 9f;
             Quaternion targetHead = Quaternion.Euler(headPitch, Mathf.Sin(_time * 1.8f) * (12f + urgency * 12f + loco * 10f), headRoll);
+
+            if (wasa > 0.001f || carry > 0.001f)
+            {
+                // ① 오른팔을 앞·위로 뻗어 상대 목/머리를 감싸 잡는다.
+                targetArmR *= Quaternion.Euler(-108f * wasaReach * wasa, 0f, 30f * wasaClinch * wasa - 22f * wasaPull * wasa);
+                targetElbowR *= Quaternion.Euler(-52f * wasaClinch * wasa, 0f, 0f);
+                // ② 골반을 틀면서 오른다리를 상대 다리 뒤쪽으로 걸어 넣는다.
+                targetLegR *= Quaternion.Euler(-34f * wasaHook * wasa, -20f * wasaHook * wasa, -42f * wasaHook * wasa);
+                targetKneeR *= Quaternion.Euler(32f * wasaHook * wasa, 0f, 0f);
+                // ③ 상체와 골반이 앞·아래로 쏠리며 목 잡은 상대를 끌어내린다.
+                targetArmL *= Quaternion.Euler(32f * wasaPull * wasa, 0f, 0f);
+                targetHead *= Quaternion.Euler(24f * wasaClinch * wasa - 16f * wasaPull * wasa, 0f, 0f);
+
+                // 업힌 사람을 어께 뒤로 받치는 두 팔.
+                targetArmR *= Quaternion.Euler(54f * carry, 0f, -16f * carry);
+                targetElbowR *= Quaternion.Euler(46f * carry, 0f, 0f);
+                targetArmL *= Quaternion.Euler(54f * carry, 0f, 16f * carry);
+                targetElbowL *= Quaternion.Euler(46f * carry, 0f, 0f);
+            }
 
             _legLJoint.targetRotation = Quaternion.Inverse(targetLegL);
             _legRJoint.targetRotation = Quaternion.Inverse(targetLegR);
@@ -757,7 +794,7 @@ namespace Velo.StumbleHome.Player
             float stepWeightShift = Mathf.Cos(_walkCycle) * 0.22f * loco;
             Vector3 targetUp = (Vector3.up
                 + leanSide * (_smoothedBalance * 0.28f + nSide * swayAmount + stepWeightShift)
-                + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco - KickBlend * 0.25f)).normalized;
+                + _desiredFacing * (nFront * swayAmount * 0.45f - 0.20f * loco + 0.26f * sprint * loco - KickBlend * 0.25f - wasaPull * wasa * 0.22f + carry * 0.10f)).normalized;
 
             Vector3 uprightAxis = Vector3.Cross(_pelvisBody.transform.up, targetUp);
             _pelvisBody.AddTorque(uprightAxis * (340f * _activeStrength) - _pelvisBody.angularVelocity * 20f, ForceMode.Acceleration);
@@ -766,7 +803,7 @@ namespace Velo.StumbleHome.Player
             if (currentFwd.sqrMagnitude > 0.001f)
             {
                 float walkTwist = Mathf.Sin(_walkCycle) * 26f * loco + (Mathf.PerlinNoise(_time * 1.5f + _wobbleSeed, 4.2f) * 2f - 1f) * 14f * loco;
-                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist;
+                float yawError = Vector3.SignedAngle(currentFwd.normalized, _desiredFacing, Vector3.up) + walkTwist - wasaHook * wasa * 28f;
                 _pelvisBody.AddTorque(Vector3.up * (yawError * Mathf.Deg2Rad * 95f * _activeStrength + SpinAngle * 0.05f), ForceMode.Acceleration);
             }
 

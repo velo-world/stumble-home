@@ -172,8 +172,24 @@ namespace Velo.StumbleHome.Core
             }
         }
 
-        /// <summary>Q 토하기.</summary>
+        /// <summary>X 토하기.</summary>
         public static bool ThrowUpPressed
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                Keyboard keyboard = Keyboard.current;
+                return keyboard != null && keyboard.xKey.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKeyDown(KeyCode.X);
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>Q 와사바리(목감싸 다리걸기 = 밭다리).</summary>
+        public static bool WasaBariPressed
         {
             get
             {
@@ -182,6 +198,22 @@ namespace Velo.StumbleHome.Core
                 return keyboard != null && keyboard.qKey.wasPressedThisFrame;
 #elif ENABLE_LEGACY_INPUT_MANAGER
                 return Input.GetKeyDown(KeyCode.Q);
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>G 사람 들기(업기) 홀드.</summary>
+        public static bool LiftHeld
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM
+                Keyboard keyboard = Keyboard.current;
+                return keyboard != null && keyboard.gKey.isPressed;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return Input.GetKey(KeyCode.G);
 #else
                 return false;
 #endif

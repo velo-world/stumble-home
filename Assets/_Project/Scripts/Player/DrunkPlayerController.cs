@@ -11,7 +11,7 @@ namespace Velo.StumbleHome.Player
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [DisallowMultipleComponent]
-    public sealed class DrunkPlayerController : MonoBehaviour, IPunchable
+    public sealed class DrunkPlayerController : MonoBehaviour, IPunchable, IKnockdownable, IHeavyBody
     {
         public enum MotionState
         {
@@ -105,6 +105,34 @@ namespace Velo.StumbleHome.Player
         [Tooltip("붙잡고 있을 때 흔들림 배율.")]
         [SerializeField, Range(0.05f, 1f)] private float grabSwayFactor = 0.35f;
 
+        [Header("와사바리 (목감싸 다리걸기 = 밭다리)")]
+        [Tooltip("한쪽 팔로 상대 목을 감아 잡고 다리를 걸어 넘어뜨린다. Q.")]
+        [SerializeField, Min(0f)] private float wasaBariCooldown = 6f;
+        [Tooltip("상대 목을 잡을 수 있는 거리(m).")]
+        [SerializeField, Min(0f)] private float wasaBariRange = 1.5f;
+        [SerializeField, Min(0f)] private float wasaBariRadius = 0.55f;
+        [Tooltip("목을 감아 잡아당기는 힘. 상대는 발이 걸려 뒤로 쓰러진다.")]
+        [SerializeField, Min(0f)] private float wasaBariPullForce = 11f;
+        [SerializeField, Min(0f)] private float wasaBariLiftForce = 2.4f;
+        [Tooltip("와사바리 동작(팔 뻗어 목 감싸기 → 다리 걸기 → 앞으로 쏠리기) 재생 시간(초).")]
+        [SerializeField, Min(0.05f)] private float wasaBariAnimDuration = 0.65f;
+        [SerializeField, Range(0f, 1f)] private float wasaBariSelfFallChance = 0.14f;
+        [SerializeField, Range(0f, 1f)] private float wasaBariSelfFallChanceAtMaxDrunk = 0.55f;
+        [SerializeField] private LayerMask wasaBariMask = ~0;
+
+        [Header("사람 들기 (업기)")]
+        [Tooltip("G를 누르고 있으면 앞의 상대를 등에 업는다. 업고 있는 중 좌클릭이면 등 뒤로 집어던진다.")]
+        [SerializeField, Min(0f)] private float liftRange = 1.3f;
+        [SerializeField, Min(0f)] private float liftRadius = 0.5f;
+        [Tooltip("업힌 사람의 목/어깨 기준점을 운반자 몸통 기준 어디에 둘지. 살짝 등 뒤로 빼서 몸이 겹치지 않게 한다.")]
+        [SerializeField] private Vector3 carryNeckOffset = new Vector3(0f, 0.98f, -0.5f);
+        [Tooltip("업고 있을 때 이동속도 배율.")]
+        [SerializeField, Range(0.1f, 1f)] private float carrySpeedMultiplier = 0.75f;
+        [Tooltip("등 뒤로 집어던지는 힘.")]
+        [SerializeField, Min(0f)] private float throwForce = 12f;
+        [SerializeField, Min(0f)] private float throwLiftForce = 5.5f;
+        [SerializeField] private LayerMask liftMask = ~0;
+
         [Header("디버그")]
         [SerializeField] private bool logStateChanges;
 
@@ -138,6 +166,17 @@ namespace Velo.StumbleHome.Player
         public float TimeSinceLastFall => Time.time - _lastFallTime;
         public int FallCount => _fallCount;
 
+        /// <summary>와사바리(목감싸 다리걸기) 쿨다운 남은 시간.</summary>
+        public float WasaBariCooldownRemaining => _wasaBariCooldownRemaining;
+
+        /// <summary>지금 누군가를 등에 업고 있는지.</summary>
+        public bool IsCarrying => _carriedBody != null;
+
+        /// <summary>지금 다른 사람에게 업혀 있는지(조작 불가).</summary>
+        public bool IsCarried => _isCarried;
+
+        public Transform BodyTransform => transform;
+
         private CharacterController _controller;
         private float _standHeight;
         private Vector3 _standCenter;
@@ -155,6 +194,8 @@ namespace Velo.StumbleHome.Player
         private bool _extKick;
         private bool _extJump;
         private bool _extThrowUp;
+        private bool _extWasaBari;
+        private bool _extLiftHeld;
         private float _extCameraYaw;
 
         public void SetSimulationEnabled(bool enabled)
@@ -162,7 +203,7 @@ namespace Velo.StumbleHome.Player
             _simulationEnabled = enabled;
         }
 
-        public void SetExternalInput(float move, float strafe, bool sprint, bool center, bool grab, bool punch, bool kick, bool jump, bool throwUp, float cameraYaw)
+        public void SetExternalInput(float move, float strafe, bool sprint, bool center, bool grab, bool punch, bool kick, bool jump, bool throwUp, bool wasaBari, bool liftHeld, float cameraYaw)
         {
             _useExternalInput = true;
             _extMove = move;
@@ -174,6 +215,8 @@ namespace Velo.StumbleHome.Player
             if (kick) _extKick = true;
             if (jump) _extJump = true;
             if (throwUp) _extThrowUp = true;
+            if (wasaBari) _extWasaBari = true;
+            _extLiftHeld = liftHeld;
             _extCameraYaw = cameraYaw;
         }
 
@@ -185,6 +228,12 @@ namespace Velo.StumbleHome.Player
         private float _verticalVelocity;
         private float _punchCooldownRemaining;
         private float _kickCooldownRemaining;
+        private float _wasaBariCooldownRemaining;
+        private float _wasaBariTimer;
+        private bool _wasaBariActive;
+        private IHeavyBody _carriedBody;
+        private bool _isCarried;
+        private Transform _carriedBy;
         private float _kickTimer;
         private bool _kickActive;
         private float _spinTimer;
@@ -194,6 +243,7 @@ namespace Velo.StumbleHome.Player
         private float _stunRemaining;
         private float _taserRemaining;
         private Transform _grabAnchor;
+        private Transform _carriedTransform;
         private Vector3 _spawnPoint;
         private bool _spawnCaptured;
         private float _stumbleSeed;
@@ -266,6 +316,14 @@ namespace Velo.StumbleHome.Player
             float dt = Time.deltaTime;
             TickTimers(dt);
 
+            // 누군가 등에 업고 있으면 조작은 막히고 운반자 등 위에 축 늘어져 따라간다.
+            if (_isCarried)
+            {
+                TickBeingCarried();
+                UpdateVisual();
+                return;
+            }
+
             if (StumbleInput.DrinkPressed && drunkMeter != null) drunkMeter.Drink();
             if (StumbleInput.SoberPillPressed && drunkMeter != null) drunkMeter.ConsumeSoberPill();
             if (StumbleInput.ResetToCheckpointPressed) ResetToCheckpoint();
@@ -298,6 +356,17 @@ namespace Velo.StumbleHome.Player
         {
             if (_punchCooldownRemaining > 0f) _punchCooldownRemaining = Mathf.Max(0f, _punchCooldownRemaining - dt);
             if (_kickCooldownRemaining > 0f) _kickCooldownRemaining = Mathf.Max(0f, _kickCooldownRemaining - dt);
+            if (_wasaBariCooldownRemaining > 0f) _wasaBariCooldownRemaining = Mathf.Max(0f, _wasaBariCooldownRemaining - dt);
+
+            if (_wasaBariActive)
+            {
+                _wasaBariTimer -= dt;
+                if (_wasaBariTimer <= 0f)
+                {
+                    _wasaBariTimer = 0f;
+                    _wasaBariActive = false;
+                }
+            }
 
             if (_kickActive)
             {
@@ -343,17 +412,23 @@ namespace Velo.StumbleHome.Player
             bool punchPressed = _useExternalInput ? _extPunch : StumbleInput.PunchPressed;
             bool kickPressed = _useExternalInput ? _extKick : StumbleInput.KickPressed;
             bool throwUpPressed = _useExternalInput ? _extThrowUp : StumbleInput.ThrowUpPressed;
+            bool wasaBariPressed = _useExternalInput ? _extWasaBari : StumbleInput.WasaBariPressed;
+            bool liftHeld = _useExternalInput ? _extLiftHeld : StumbleInput.LiftHeld;
             if (_useExternalInput)
             {
                 _extJump = false;
                 _extPunch = false;
                 _extKick = false;
                 _extThrowUp = false;
+                _extWasaBari = false;
             }
+
+            UpdateCarry(liftHeld, vulnerable);
+            bool carrying = _carriedBody != null;
 
             float moveAxis = vulnerable ? 0f : rawMove;
             float strafeAxis = vulnerable ? 0f : rawStrafe;
-            bool sprinting = !vulnerable && rawSprint && (Mathf.Abs(moveAxis) > 0.1f || Mathf.Abs(strafeAxis) > 0.1f);
+            bool sprinting = !vulnerable && !carrying && rawSprint && (Mathf.Abs(moveAxis) > 0.1f || Mathf.Abs(strafeAxis) > 0.1f);
 
             // 달리기는 누르자마자 툭 튀어나가지 않고 짧게 몰아쳐 차오른다(휘청→질주).
             _sprintRamp = Mathf.MoveTowards(_sprintRamp, sprinting ? 1f : 0f, (sprinting ? sprintRampSpeed : sprintRampSpeed * 1.6f) * dt);
@@ -423,6 +498,8 @@ namespace Velo.StumbleHome.Player
             }
             if (drunkMeter != null) speed *= drunkMeter.MoveSpeedMultiplier;
             if (grabbing) speed *= 0.4f;
+            // 업고 있으면 무겁고 비틀거려서 걷기만 된다(달리기는 입력을 무시).
+            if (carrying) speed *= carrySpeedMultiplier;
             if (airborne)
             {
                 speed = Mathf.Min(speed, Mathf.Max(walkSpeed, _airSpeedCap));
@@ -474,10 +551,19 @@ namespace Velo.StumbleHome.Player
                 ApplyGravityAndMove(dt);
             }
 
-            if (!vulnerable && jumpPressed) TryJump();
-            if (!vulnerable && punchPressed) TryPunch();
-            if (!vulnerable && kickPressed) TryKick();
+            if (!vulnerable && jumpPressed && !carrying) TryJump();
+            if (!vulnerable && punchPressed)
+            {
+                // 업고 있는 중 좌클릭은 때리기가 아니라 등 뒤로 집어던지기다.
+                if (carrying) ThrowCarriedBody();
+                else TryPunch();
+            }
+            if (!vulnerable && kickPressed && !carrying) TryKick();
+            if (!vulnerable && wasaBariPressed && !carrying) TryWasaBari();
             if (!vulnerable && throwUpPressed && drunkMeter != null) drunkMeter.ThrowUp();
+
+            // 업힌 사람을 내 등 위 어께 높이에 매 프레임 붙여 따라오게 한다.
+            if (_carriedBody != null) UpdateCarriedPose();
         }
 
         private void TryJump()
@@ -635,6 +721,10 @@ namespace Velo.StumbleHome.Player
             _balance = 0f;
             _pendingSelfFall = 0f;
             _grabAnchor = null;
+            _wasaBariActive = false;
+            _isCarried = false;
+            _carriedBy = null;
+            DropCarriedBody();
             _horizontalVelocity *= 0.2f;
 
             if (visual != null && visual.IsActiveRagdollMode)
@@ -752,6 +842,10 @@ namespace Velo.StumbleHome.Player
             _balance = 0f;
             _idleTimer = 0f;
             _grabAnchor = null;
+            _wasaBariActive = false;
+            _isCarried = false;
+            _carriedBy = null;
+            DropCarriedBody();
         }
 
         /// <summary>체크포인트 통과 시 부활 지점을 옮긴다.</summary>
@@ -887,6 +981,302 @@ namespace Velo.StumbleHome.Player
             }
         }
 
+        /// <summary>
+        /// 와사바리(목감싸 다리걸기 = 밭다리). 전방의 상대 목을 한쪽 팔로 감아 잡아당기고
+        /// 동시에 다리를 걸어 넘어뜨린다. 상대 판정은 호스트(시뮬레이션 켜진 쪽)에서만 일어난다.
+        /// </summary>
+        private void TryWasaBari()
+        {
+            if (_wasaBariCooldownRemaining > 0f) return;
+
+            _wasaBariCooldownRemaining = wasaBariCooldown;
+            _wasaBariTimer = wasaBariAnimDuration;
+            _wasaBariActive = true;
+            if (_audio != null) _audio.PlayPunch();
+
+            IKnockdownable target = FindKnockdownTarget(out Vector3 neckPoint);
+            if (target != null)
+            {
+                // 목을 감아 잡아당기면서 발이 걸리므로 상대는 뒤로 휘청이며 넘어진다.
+                Vector3 towardSelf = BodyPosition - neckPoint;
+                towardSelf.y = 0f;
+                if (towardSelf.sqrMagnitude < 0.0001f) towardSelf = -BodyForward;
+                Vector3 impulse = towardSelf.normalized * wasaBariPullForce + Vector3.up * wasaBariLiftForce;
+                target.ReceiveKnockdown(impulse, neckPoint, gameObject, "Wasa-bari - neck clinch and leg hook");
+                if (_audio != null) _audio.PlayImpact();
+            }
+
+            // 만취하면 목을 잡다가 자기 발에 걸려 같이 넘어진다(빗나가도 헛발질로 넘어질 수 있다).
+            float selfFallChance = Mathf.Lerp(wasaBariSelfFallChance, wasaBariSelfFallChanceAtMaxDrunk, SwayScale);
+            if (UnityEngine.Random.value < selfFallChance)
+            {
+                _pendingSelfFallReason = "Wasa-bari - tripped over own legs";
+                _pendingSelfFall = wasaBariAnimDuration * 0.85f;
+            }
+        }
+
+        /// <summary>전방 와사바리 사거리 안에서 목을 잡을 수 있는 상대를 고른다.</summary>
+        private IKnockdownable FindKnockdownTarget(out Vector3 neckPoint)
+        {
+            Vector3 chest = BodyPosition + Vector3.up * 1.15f;
+            neckPoint = chest;
+
+            Vector3 center = chest + BodyForward * (wasaBariRange * 0.5f);
+            Collider[] hits = Physics.OverlapSphere(center, wasaBariRadius + wasaBariRange * 0.45f, wasaBariMask, QueryTriggerInteraction.Ignore);
+
+            IKnockdownable best = null;
+            float bestDistance = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider hit = hits[i];
+                if (hit == null || hit.transform.IsChildOf(transform)) continue;
+
+                IKnockdownable candidate = hit.GetComponentInParent<IKnockdownable>();
+                if (candidate == null || ReferenceEquals(candidate, this)) continue;
+
+                IHeavyBody heavy = hit.GetComponentInParent<IHeavyBody>();
+                if (heavy != null && heavy.IsCarried) continue;
+
+                DrunkPlayerController other = candidate as DrunkPlayerController;
+                if (other != null && (other._isCarried || other.IsFalling || other.CurrentState == MotionState.RoundOver || other.IsTased)) continue;
+
+                Vector3 closest = hit.ClosestPoint(chest);
+                Vector3 flat = closest - BodyPosition;
+                flat.y = 0f;
+                float distance = flat.magnitude;
+                if (distance > wasaBariRange) continue;
+                if (flat.sqrMagnitude > 0.0001f && Vector3.Dot(flat.normalized, BodyForward) < 0.15f) continue;
+
+                if (distance < bestDistance)
+                {
+                    best = candidate;
+                    bestDistance = distance;
+                    neckPoint = closest + Vector3.up * 0.3f;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>G 홀드 입력으로 업기 시작/놓기를 처리한다.</summary>
+        private void UpdateCarry(bool wantsLift, bool vulnerable)
+        {
+            if (_carriedBody != null && _carriedTransform == null)
+            {
+                _carriedBody = null;
+                _carriedTransform = null;
+            }
+
+            if (_carriedBody != null)
+            {
+                if (!wantsLift) DropCarriedBody();
+                return;
+            }
+
+            if (!wantsLift || vulnerable) return;
+
+            IHeavyBody target = FindHeavyBody();
+            if (target == null) return;
+
+            _carriedBody = target;
+            _carriedTransform = target.BodyTransform;
+            target.BeginCarried(gameObject);
+        }
+
+        /// <summary>전방 liftRange 안에서 등에 업을 수 있는 상대를 고른다.</summary>
+        private IHeavyBody FindHeavyBody()
+        {
+            Vector3 chest = BodyPosition + Vector3.up * 0.9f;
+            Vector3 center = chest + BodyForward * (liftRange * 0.5f);
+            Collider[] hits = Physics.OverlapSphere(center, liftRadius + liftRange * 0.45f, liftMask, QueryTriggerInteraction.Ignore);
+
+            IHeavyBody best = null;
+            float bestDistance = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider hit = hits[i];
+                if (hit == null || hit.transform.IsChildOf(transform)) continue;
+
+                IHeavyBody candidate = hit.GetComponentInParent<IHeavyBody>();
+                if (candidate == null || ReferenceEquals(candidate, this)) continue;
+                if (candidate.IsCarried || candidate.BodyTransform == null) continue;
+
+                DrunkPlayerController other = candidate as DrunkPlayerController;
+                if (other != null && (other._isCarried || other.IsFalling || other.CurrentState == MotionState.RoundOver || other.IsTased)) continue;
+
+                Vector3 flat = candidate.BodyTransform.position - BodyPosition;
+                flat.y = 0f;
+                float distance = flat.magnitude;
+                if (distance > liftRange) continue;
+                if (flat.sqrMagnitude > 0.0001f && Vector3.Dot(flat.normalized, BodyForward) < 0.1f) continue;
+
+                if (distance < bestDistance)
+                {
+                    best = candidate;
+                    bestDistance = distance;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>업힌 사람을 등 뒤 어깨 높이에 매 프레임 붙여 따라오게 한다.</summary>
+        private void UpdateCarriedPose()
+        {
+            if (_carriedBody == null || _carriedTransform == null)
+            {
+                _carriedBody = null;
+                _carriedTransform = null;
+                return;
+            }
+
+            if (!_carriedBody.IsCarried)
+            {
+                _carriedBody = null;
+                _carriedTransform = null;
+                return;
+            }
+
+            _carriedBody.MoveCarried(CarryNeckPoint(), Quaternion.LookRotation(BodyForward, Vector3.up));
+        }
+
+        private Vector3 CarryNeckPoint()
+        {
+            return BodyPosition
+                + Vector3.up * carryNeckOffset.y
+                + BodyForward * carryNeckOffset.z;
+        }
+
+        /// <summary>G를 그냥 뗐을 때 — 던지지 않고 가까운 바닥에 살짝 내려놓는다.</summary>
+        private void DropCarriedBody()
+        {
+            IHeavyBody body = _carriedBody;
+            _carriedBody = null;
+            _carriedTransform = null;
+            if (body == null) return;
+
+            Vector3 neckPoint = BodyPosition + Vector3.up * 0.9f + BodyForward * 0.2f;
+            body.DropCarried(neckPoint, Quaternion.LookRotation(BodyForward, Vector3.up));
+        }
+
+        /// <summary>업고 있는 중 좌클릭 — 등 뒤로 집어던진다.</summary>
+        private void ThrowCarriedBody()
+        {
+            IHeavyBody body = _carriedBody;
+            _carriedBody = null;
+            _carriedTransform = null;
+            if (body == null) return;
+
+            Vector3 behind = -BodyForward;
+            Vector3 neckPoint = BodyPosition + behind * 0.85f + Vector3.up * 1.0f;
+            Vector3 impulse = behind * throwForce + Vector3.up * throwLiftForce;
+
+            body.ThrowCarried(neckPoint, Quaternion.LookRotation(BodyForward, Vector3.up), impulse);
+            if (_audio != null) _audio.PlayPunch();
+        }
+
+        /// <summary>업혀 있는 동안의 틱 — 조작 불가, 조인트를 풀어 축 늘어진 채 운반자를 따라간다.</summary>
+        private void TickBeingCarried()
+        {
+            if (_state == MotionState.RoundOver) return;
+
+            _state = MotionState.Walking;
+            _stateTimer = 0f;
+            _idleTimer = 0f;
+            _balance = 0f;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+            _grabAnchor = null;
+            _wasaBariActive = false;
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                Vector3 face = _carriedBy != null ? _carriedBy.forward : transform.forward;
+                face.y = 0f;
+                visual.SetActiveControl(Vector3.zero, face.sqrMagnitude > 0.001f ? face.normalized : BodyForward, 0.04f, 0f);
+            }
+        }
+
+        void IHeavyBody.BeginCarried(GameObject carrier)
+        {
+            if (_state == MotionState.RoundOver) return;
+
+            DropCarriedBody();
+
+            _isCarried = true;
+            _carriedBy = carrier != null ? carrier.transform : null;
+            _state = MotionState.Walking;
+            _stateTimer = 0f;
+            _stunRemaining = 0f;
+            _taserRemaining = 0f;
+            _grabAnchor = null;
+            _pendingSelfFall = 0f;
+            _balance = 0f;
+            _idleTimer = 0f;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+            _kickActive = false;
+            _spinActive = false;
+
+            if (visual != null && visual.IsActiveRagdollMode) visual.SetActiveControl(Vector3.zero, BodyForward, 0.04f, 0f);
+        }
+
+        void IHeavyBody.MoveCarried(Vector3 neckPoint, Quaternion worldRotation)
+        {
+            if (!_isCarried) return;
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                // 목/어께 기준점을 래그돌 피벗(골반) 위치로 환산해 붙인다.
+                visual.TeleportRagdoll(neckPoint + Vector3.down * 0.42f);
+            }
+        }
+
+        void IHeavyBody.DropCarried(Vector3 neckPoint, Quaternion worldRotation)
+        {
+            if (!_isCarried) return;
+
+            _isCarried = false;
+            _carriedBy = null;
+            _state = MotionState.Walking;
+            _stateTimer = 0f;
+            _balance = 0.3f;
+            _idleTimer = 0f;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+
+            if (visual != null && visual.IsActiveRagdollMode) visual.TeleportRagdoll(neckPoint + Vector3.down * 0.9f);
+        }
+
+        void IHeavyBody.ThrowCarried(Vector3 neckPoint, Quaternion worldRotation, Vector3 impulse)
+        {
+            if (!_isCarried) return;
+
+            _isCarried = false;
+            _carriedBy = null;
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.TeleportRagdoll(neckPoint + Vector3.down * 0.42f);
+            }
+
+            KnockDown("Thrown over the shoulder", impulse);
+
+            if (visual != null && visual.IsActiveRagdollMode)
+            {
+                visual.AddPelvisImpulse(impulse);
+                visual.AddPelvisTorque(new Vector3(
+                    UnityEngine.Random.Range(-6f, 6f),
+                    UnityEngine.Random.Range(-4f, 4f),
+                    UnityEngine.Random.Range(-6f, 6f)));
+            }
+        }
+
+        void IKnockdownable.ReceiveKnockdown(Vector3 impulse, Vector3 hitPoint, GameObject source, string reason)
+        {
+            AddShove(impulse);
+            KnockDown(string.IsNullOrEmpty(reason) ? "Wasa-bari" : reason, impulse);
+        }
+
         private void UpdateGrab(bool wantsGrab)
         {
             if (!wantsGrab)
@@ -958,9 +1348,14 @@ namespace Velo.StumbleHome.Player
                 : 0f;
             visual.SpinAngle = _spinActive ? Mathf.Lerp(0f, punchSpinDegrees, 1f - Mathf.Clamp01(_spinTimer / Mathf.Max(0.01f, punchSpinDuration))) : 0f;
             visual.KickBlend = _kickActive ? Mathf.Sin(Mathf.Clamp01(1f - _kickTimer / Mathf.Max(0.01f, kickAnimDuration)) * Mathf.PI) : 0f;
+            float wasaProgress = _wasaBariActive ? Mathf.Clamp01(1f - _wasaBariTimer / Mathf.Max(0.01f, wasaBariAnimDuration)) : 0f;
+            visual.WasaBariPhase = wasaProgress;
+            visual.WasaBariBlend = _wasaBariActive ? Mathf.Clamp01(wasaProgress * 6f) * Mathf.Clamp01((1f - wasaProgress) * 4f) : 0f;
+            visual.CarryBlend = Mathf.MoveTowards(visual.CarryBlend, _carriedBody != null ? 1f : 0f, Time.deltaTime * 6f);
             visual.IdleUrgency = _state == MotionState.Walking && _idleTimer > 0f ? Mathf.Clamp01(_idleTimer / Mathf.Max(0.1f, idleFallDelay)) : 0f;
             visual.Stun = _state == MotionState.Stunned || _taserRemaining > 0f;
             visual.ThrowUp = drunkMeter != null && drunkMeter.IsVulnerable;
+            if (_isCarried) visual.FallBlend = 0f;
         }
 
         private void RespawnIfOutOfBounds()
@@ -976,6 +1371,7 @@ namespace Velo.StumbleHome.Player
             _state = MotionState.RoundOver;
             _grabAnchor = null;
             _idleTimer = 0f;
+            DropCarriedBody();
             if (!success && visual != null && visual.IsActiveRagdollMode)
             {
                 visual.SetActiveControl(Vector3.zero, BodyForward, 0f, 0f);
@@ -989,6 +1385,7 @@ namespace Velo.StumbleHome.Player
             _state = MotionState.RoundOver;
             _grabAnchor = null;
             _idleTimer = 0f;
+            DropCarriedBody();
             if (logStateChanges) Debug.Log("[DrunkPlayer] Round over - the door is locked", this);
         }
 
@@ -999,6 +1396,10 @@ namespace Velo.StumbleHome.Player
             Gizmos.DrawWireSphere(chest + transform.forward * (punchRange * 0.5f), punchRadius + punchRange * 0.35f);
             Gizmos.color = new Color(0.2f, 0.9f, 0.6f, 0.5f);
             Gizmos.DrawRay(chest + transform.forward * 0.2f, transform.forward * grabRange);
+            Gizmos.color = new Color(0.95f, 0.85f, 0.2f, 0.4f);
+            Gizmos.DrawWireSphere(chest + transform.forward * (wasaBariRange * 0.5f), wasaBariRange * 0.5f);
+            Gizmos.color = new Color(0.4f, 0.6f, 1f, 0.4f);
+            Gizmos.DrawWireSphere(chest + transform.forward * (liftRange * 0.5f), liftRange * 0.5f);
         }
     }
 }

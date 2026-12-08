@@ -172,19 +172,21 @@ namespace Velo.StumbleHome.UI
         {
             string[] lines =
             {
-                "WASD  move/steer  SPACE balance (hold)",
-                "SHIFT sprint      E   grab pole",
-                "LMB   punch       F/RMB kick",
-                "Q     throw up    R   checkpoint",
-                "1  drink          2   sober pill"
+                "WASD  move/steer   SPACE balance (hold)",
+                "SHIFT sprint       E   grab pole",
+                "LMB   punch / throw   F/RMB kick",
+                "Q     wasa-bari (neck clinch + leg trip)",
+                "X     throw up     G   lift (hold)",
+                "release G = put down   LMB = throw",
+                "R  checkpoint   1  drink   2  sober pill"
             };
 
-            Rect panel = new Rect(16f, height - 16f - (lines.Length * 19f + 14f), 330f, lines.Length * 19f + 14f);
+            Rect panel = new Rect(16f, height - 16f - (lines.Length * 19f + 14f), 360f, lines.Length * 19f + 14f);
             DrawRect(panel, PanelColor);
 
             for (int i = 0; i < lines.Length; i++)
             {
-                GUI.Label(new Rect(panel.x + 12f, panel.y + 8f + i * 19f, 310f, 18f), lines[i], _small);
+                GUI.Label(new Rect(panel.x + 12f, panel.y + 8f + i * 19f, 340f, 18f), lines[i], _small);
             }
         }
 
@@ -217,6 +219,11 @@ namespace Velo.StumbleHome.UI
             {
                 message = "GETTING UP";
                 color = WarnColor;
+            }
+            else if (player.IsCarrying)
+            {
+                message = "CARRYING  -  LMB to throw";
+                color = AccentColor;
             }
 
             if (message == null) return;

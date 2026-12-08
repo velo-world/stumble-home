@@ -31,6 +31,7 @@ namespace Velo.StumbleHome.Network
         private bool _pendingKick;
         private bool _pendingJump;
         private bool _pendingThrowUp;
+        private bool _pendingWasaBari;
 
         public override void OnNetworkSpawn()
         {
@@ -59,7 +60,7 @@ namespace Velo.StumbleHome.Network
                 _visual.EnableActiveRagdollMode();
                 if (!IsOwner)
                 {
-                    _controller.SetExternalInput(0f, 0f, false, false, false, false, false, false, false, 0f);
+                    _controller.SetExternalInput(0f, 0f, false, false, false, false, false, false, false, false, false, 0f);
                 }
             }
             else
@@ -94,6 +95,7 @@ namespace Velo.StumbleHome.Network
                 if (StumbleInput.KickPressed) _pendingKick = true;
                 if (StumbleInput.JumpPressed) _pendingJump = true;
                 if (StumbleInput.ThrowUpPressed) _pendingThrowUp = true;
+                if (StumbleInput.WasaBariPressed) _pendingWasaBari = true;
 
                 _sendTimer += Time.deltaTime;
                 if (_sendTimer >= 1f / SendRate)
@@ -110,12 +112,15 @@ namespace Velo.StumbleHome.Network
                         _pendingKick,
                         _pendingJump,
                         _pendingThrowUp,
+                        _pendingWasaBari,
+                        StumbleInput.LiftHeld,
                         camYaw);
 
                     _pendingPunch = false;
                     _pendingKick = false;
                     _pendingJump = false;
                     _pendingThrowUp = false;
+                    _pendingWasaBari = false;
                 }
             }
 
@@ -143,10 +148,10 @@ namespace Velo.StumbleHome.Network
         [ServerRpc]
         private void SendInputServerRpc(
             float move, float strafe, bool sprint, bool center, bool grab,
-            bool punch, bool kick, bool jump, bool throwUp, float cameraYaw)
+            bool punch, bool kick, bool jump, bool throwUp, bool wasaBari, bool liftHeld, float cameraYaw)
         {
             if (_controller == null) return;
-            _controller.SetExternalInput(move, strafe, sprint, center, grab, punch, kick, jump, throwUp, cameraYaw);
+            _controller.SetExternalInput(move, strafe, sprint, center, grab, punch, kick, jump, throwUp, wasaBari, liftHeld, cameraYaw);
         }
 
         [ClientRpc]
