@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Networking.Transport.Relay;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
 using Unity.Services.Relay;
@@ -377,7 +378,7 @@ namespace Velo.StumbleHome.Network
 
                 if (_transport != null)
                 {
-                    _transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation, "dtls"));
+                    _transport.SetRelayServerData(new RelayServerData(allocation, "dtls"));
                 }
 
                 if (_networkManager.StartHost())
@@ -432,7 +433,7 @@ namespace Velo.StumbleHome.Network
 
                 if (_transport != null)
                 {
-                    _transport.SetRelayServerData(AllocationUtils.ToRelayServerData(allocation, "dtls"));
+                    _transport.SetRelayServerData(new RelayServerData(allocation, "dtls"));
                 }
 
                 if (_networkManager.StartClient())
